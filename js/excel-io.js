@@ -159,6 +159,7 @@
     const colAllowSales = findCol("allow sales", 7);
 
     const stockMap = new Map();
+    const stockList = [];
     const cd300Raw = [];
     const cd300Excluded = [];
 
@@ -174,7 +175,10 @@
       const allowSales = parseAllowSales(row[colAllowSales]);
 
       const entry = { code, desc, inStock, stockType, costEach, allowSales, rowNum: r + 1 };
-      if (code) stockMap.set(code.toUpperCase(), entry);
+      if (code) {
+        stockMap.set(code.toUpperCase(), entry);
+        stockList.push(entry);
+      }
 
       // Detect CD300 curtain slats from Description
       if (/\bcd\s*300\b/i.test(desc)) {
@@ -302,6 +306,8 @@
     });
 
     Compact.state.stockSourceName = sourceName;
+    Compact.state.warehouseStockMap = stockMap;
+    Compact.state.warehouseStockList = stockList;
     Compact.state.cd300Slats = cd300Raw.slice().sort((a, b) => a.pricePerM - b.pricePerM);
     Compact.state.cd300ExcludedSlats = cd300Excluded;
     Compact.state.cd300Groups = cd300Groups;

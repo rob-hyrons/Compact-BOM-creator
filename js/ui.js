@@ -35,6 +35,16 @@
     return "tier-high";
   }
 
+  function renderStockCodeBtnHtml(code) {
+    const clean = String(code || "").trim();
+    if (!clean || clean === "-") return "<code>-</code>";
+    const hasImg = typeof Compact.hasPartImage === "function" && Compact.hasPartImage(clean);
+    if (hasImg) {
+      return `<button type="button" class="stock-code-btn has-img" data-part-code="${escapeHtml(clean)}" title="Click to view part image &amp; details"><span class="cam-ico">&#128247;</span>${escapeHtml(clean)}</button>`;
+    }
+    return `<button type="button" class="stock-code-btn" data-part-code="${escapeHtml(clean)}" title="Click to view part details or assign an image">${escapeHtml(clean)}</button>`;
+  }
+
   function populateSlatColourDropdown() {
     const selEl = document.getElementById("slatColourSelect");
     if (!selEl) return;
@@ -384,7 +394,7 @@
           <thead>
             <tr>
               <th class="cb-cell" title="Include/Exclude line from BOM total">&#10003;</th>
-              <th>Code</th>
+              <th>Code (Click for Photo)</th>
               <th>Description</th>
               <th class="num">Qty</th>
               <th class="num">Len</th>
@@ -407,7 +417,7 @@
               return `
                 <tr class="${cls}">
                   <td class="cb-cell"><input type="checkbox" class="bom-line-cb" data-line-key="${escapeHtml(l.lineKey)}" ${checkedAttr} ${disabledAttr} /></td>
-                  <td><code>${escapeHtml(l.code || "-")}</code></td>
+                  <td>${renderStockCodeBtnHtml(l.code)}</td>
                   <td>${escapeHtml(l.desc)}</td>
                   <td class="num">${l.qty}</td>
                   <td class="num">${l.lenMm ? Math.round(l.lenMm) : "-"}</td>
@@ -427,7 +437,7 @@
           <button type="button" class="btn btn-primary" id="addCustomBomLineBtn">
             <span style="font-size:15px;font-weight:700;line-height:1;">+</span> Add Custom Line
           </button>
-          <span style="font-size:11px;color:var(--text-muted);">Untick any row above to exclude it from this BOM total, or add custom items here.</span>
+          <span style="font-size:11px;color:var(--text-muted);">Click any stock code to view its part photo &amp; details, or untick a row to exclude it.</span>
         </div>
       </div>
 
@@ -527,6 +537,12 @@
   });
 
   drawerBodyEl.addEventListener("click", e => {
+    const partBtn = e.target.closest("button[data-part-code]");
+    if (partBtn && typeof Compact.openPartImageModal === "function") {
+      Compact.openPartImageModal(partBtn.dataset.partCode);
+      return;
+    }
+
     const dTab = e.target.closest(".drawer-tab-btn");
     if (dTab) {
       drawerBodyEl.querySelectorAll(".drawer-tab-btn").forEach(b => b.classList.remove("active"));
@@ -616,7 +632,7 @@
       const slatGroupMap = {};
       groups.forEach(g => g.slats.forEach(s => { slatGroupMap[s.code] = g.name; }));
       const exclHtml = excluded.length
-        ? `<tfoot><tr><td colspan="10" style="background:#fef2f2;color:#991b1b;font-size:11px;"><strong>Excluded (${excluded.length} CD300 rows with Col H Allow Sales = FALSE):</strong> ${excluded.map(e => `${escapeHtml(e.code)} (${escapeHtml(e.desc)})`).join(" &bull; ")}</td></tr></tfoot>`
+        ? `<tfoot><tr><td colspan="10" style="background:#fef2f2;color:#991b1b;font-size:11px;"><strong>Excluded (${excluded.length} CD300 rows — Col H = FALSE or In Stock = 0):</strong> ${excluded.map(e => `${escapeHtml(e.code)} (${escapeHtml(e.excludeReason || "Excluded")})`).join(" &bull; ")}</td></tr></tfoot>`
         : "";
 
       slatsEl.innerHTML = `
@@ -639,7 +655,7 @@
             const isSel = selOpt === `slat:${s.code}`;
             return `
               <tr class="${isSel ? "active-slat-row" : ""}">
-                <td><code>${escapeHtml(s.code)}</code></td>
+                <td>${renderStockCodeBtnHtml(s.code)}</td>
                 <td><strong>${escapeHtml(s.displayColour)}</strong></td>
                 <td>${escapeHtml(s.desc)}</td>
                 <td><span class="pill pill-l">${escapeHtml(slatGroupMap[s.code] || "-")}</span></td>
@@ -682,7 +698,7 @@
             else if (r.status === "Col H = FALSE") pillCls = "pill-na";
             return `
               <tr>
-                <td><code>${escapeHtml(r.code)}</code></td>
+                <td>${renderStockCodeBtnHtml(r.code)}</td>
                 <td>${escapeHtml(r.desc)}</td>
                 <td>${escapeHtml(r.unit)}</td>
                 <td class="num">&pound;${r.oldCost.toFixed(2)}</td>
@@ -717,11 +733,15 @@
         ${items.map((it, idx) => {
           const en = it.enabled !== false;
           const hasWaste = it.stockStepMm > 0;
+          const hasImg = typeof Compact.hasPartImage === "function" && Compact.hasPartImage(it.code);
           return `
             <tr class="${en ? "" : "disabled-row"}">
               <td class="cb-col"><input type="checkbox" class="enable-cb" data-idx="${idx}" ${en ? "checked" : ""} /></td>
               <td>${escapeHtml(it.group)}</td>
-              <td><input type="text" class="text-input code-in" data-field="code" data-idx="${idx}" value="${escapeHtml(it.code)}" /></td>
+              <td style="white-space:nowrap;">
+                <input type="text" class="text-input code-in" data-field="code" data-idx="${idx}" value="${escapeHtml(it.code)}" />
+                <button type="button" class="stock-code-btn ${hasImg ? "has-img" : ""}" data-part-code="${escapeHtml(it.code)}" title="${hasImg ? "View linked image" : "Link part image"}">&#128247;</button>
+              </td>
               <td><input type="text" class="text-input desc-in" data-field="desc" data-idx="${idx}" value="${escapeHtml(it.desc)}" /></td>
               <td>${it.whTag ? `<span class="pill pill-w">${escapeHtml(it.whTag)}</span>` : "-"}</td>
               <td>${escapeHtml(it.unit)}</td>
@@ -736,9 +756,24 @@
     `;
   }
 
+  Compact.refreshUiAfterImageChange = function () {
+    renderInspector();
+    if (Compact.state.selectedCell && Compact.state.selectedCell.result) {
+      const opts = getOptions();
+      const updated = Compact.calculateBOM(Compact.state.selectedCell.ow, Compact.state.selectedCell.h, opts);
+      openDrawer(updated);
+    }
+  };
+
   const lookupPanel = document.getElementById("lookupPanel");
 
   lookupPanel.addEventListener("click", e => {
+    const partBtn = e.target.closest("button[data-part-code]");
+    if (partBtn && typeof Compact.openPartImageModal === "function") {
+      Compact.openPartImageModal(partBtn.dataset.partCode);
+      return;
+    }
+
     const selBtn = e.target.closest("button[data-select-slat]");
     if (selBtn) {
       Compact.state.selectedSlatOption = selBtn.dataset.selectSlat;
@@ -796,6 +831,9 @@
     populateSlatColourDropdown();
     renderInspector();
     renderMatrix();
+    if (typeof Compact.renderPartImagesManager === "function") {
+      Compact.renderPartImagesManager();
+    }
   }
 
   const stockExcelInput = document.getElementById("stockExcelInput");
@@ -809,13 +847,21 @@
 
   const dropOverlay = document.getElementById("dropOverlay");
   window.addEventListener("dragover", e => {
-    e.preventDefault();
-    dropOverlay.classList.add("active");
+    // Only show Excel drop overlay if not dragging inside the Part Images dropzone
+    if (e.target.closest && e.target.closest("#partImgDropzone")) return;
+    if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+      const activeTab = document.querySelector(".tab-btn.active")?.dataset.tab;
+      if (activeTab === "imagesPanel") return;
+      e.preventDefault();
+      dropOverlay.classList.add("active");
+    }
   });
   window.addEventListener("dragleave", e => {
     if (e.target === dropOverlay) dropOverlay.classList.remove("active");
   });
   window.addEventListener("drop", e => {
+    if (e.target.closest && e.target.closest("#partImgDropzone")) return;
+    if (!dropOverlay.classList.contains("active")) return;
     e.preventDefault();
     dropOverlay.classList.remove("active");
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
@@ -870,6 +916,8 @@
     if (!confirm("Reset all pricing edits and reload from the Warehouse_Stock workbook (if available)?")) return;
     localStorage.removeItem(C.STORAGE_KEY);
     Compact.state.appData = Compact.createDefaultData();
+    Compact.state.warehouseStockMap = null;
+    Compact.state.warehouseStockList = [];
     Compact.state.cd300Slats = [];
     Compact.state.cd300ExcludedSlats = [];
     Compact.state.cd300Groups = [];
@@ -885,6 +933,9 @@
       populateSlatColourDropdown();
       renderInspector();
       renderMatrix();
+      if (typeof Compact.renderPartImagesManager === "function") {
+        Compact.renderPartImagesManager();
+      }
     }
   });
 
@@ -1151,6 +1202,9 @@
       document.querySelectorAll(".view-panel").forEach(p => p.classList.remove("active"));
       btn.classList.add("active");
       document.getElementById(btn.dataset.tab).classList.add("active");
+      if (btn.dataset.tab === "imagesPanel" && typeof Compact.renderPartImagesManager === "function") {
+        Compact.renderPartImagesManager();
+      }
     });
   });
 
@@ -1217,7 +1271,7 @@
   });
 
   // =========================================================================
-  // STARTUP: AUTO-LOAD WAREHOUSE_STOCK.XLSX + APPLY SAVED BROWSER EDITS
+  // STARTUP: AUTO-LOAD WAREHOUSE_STOCK.XLSX + PART IMAGES + SAVED EDITS
   // =========================================================================
   function loadSavedPricing() {
     try {
@@ -1237,7 +1291,11 @@
   }
 
   async function initApp() {
-    const loadedPath = await Compact.tryAutoLoadStockWorkbook();
+    const [loadedPath] = await Promise.all([
+      Compact.tryAutoLoadStockWorkbook(),
+      typeof Compact.loadPartImagesMap === "function" ? Compact.loadPartImagesMap() : Promise.resolve(false)
+    ]);
+
     const hasLocal = loadSavedPricing();
 
     if (loadedPath) {
@@ -1255,6 +1313,9 @@
     populateSlatColourDropdown();
     renderInspector();
     renderMatrix();
+    if (typeof Compact.renderPartImagesManager === "function") {
+      Compact.renderPartImagesManager();
+    }
   }
 
   initApp();
