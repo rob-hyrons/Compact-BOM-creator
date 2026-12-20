@@ -233,6 +233,7 @@
         <span id="drawerFooterNote" style="font-size:11px;color:var(--text-muted)"></span>
         <div class="drawer-footer-btns">
           <button type="button" class="btn btn-teal" id="openDrawingSummaryBtn">&#128208; Drawing &amp; Summary</button>
+          <button type="button" class="btn btn-teal" id="openBomImageLayoutBtn">&#128444; BOM Image Layout</button>
           <button class="btn btn-primary" id="exportSingleBomBtn">&#8681; Export This BOM (CSV)</button>
           <button type="button" class="btn btn-dark" id="printBomPdfBtn" title="Print or Save Selected BOM with Drawing &amp; Summary as PDF">&#128424; Print / PDF</button>
         </div>
@@ -252,6 +253,27 @@
     <div class="modal-footer">
       <span id="drawingModalFooterNote" style="font-size:11.5px;color:var(--text-muted)">Plan View &amp; Side View (Looking at opening) &bull; UPH140 Guides (60 &times; 28.5 mm) &bull; 205 mm Box &bull; All dimensions in mm</span>
       <button type="button" class="btn btn-primary" id="downloadSvgBtn">&#8681; Download SVG</button>
+    </div>
+  </div>
+</div>
+
+<!-- BOM Image Layout Modal -->
+<div class="modal-backdrop" id="bomLayoutModal">
+  <div class="modal-card bom-layout-modal-card">
+    <div class="modal-header">
+      <h3 id="bomLayoutModalTitle">SeceuroGlide Compact — BOM Image Layout</h3>
+      <button type="button" class="btn btn-dark" id="closeBomLayoutModalBtn">&times; Close</button>
+    </div>
+    <div class="modal-body" id="bomLayoutModalBody"></div>
+    <div class="modal-footer">
+      <span id="bomLayoutModalFooterNote" style="font-size:11.5px;color:var(--text-muted)">Click any part tile to view its full-size image &amp; stock details</span>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <label class="checkbox-label" style="font-size:11.5px;">
+          <input type="checkbox" id="bomLayoutImagesOnlyToggle" />
+          Only show items with images
+        </label>
+        <button type="button" class="btn btn-dark" id="printBomLayoutBtn">&#128424; Print / PDF Layout</button>
+      </div>
     </div>
   </div>
 </div>
@@ -281,6 +303,7 @@
 <script src="js/bom-engine.js"></script>
 <script src="js/drawing-view.js"></script>
 <script src="js/part-images.js"></script>
+<script src="js/bom-image-layout.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>
