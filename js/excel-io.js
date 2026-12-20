@@ -49,7 +49,6 @@
       .trim();
 
     if (!s) s = "Standard";
-    // Title-case words while preserving numeric/RAL tokens
     s = s.split(" ").map(w => {
       if (/^\d+$/.test(w) || /^RAL/i.test(w)) return w.toUpperCase();
       return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
@@ -89,7 +88,6 @@
       const maxPrice = Math.max.apply(null, prices);
       const avgPrice = prices.reduce((a, b) => a + b, 0) / prices.length;
 
-      // Most frequent half-bar step in group (default 3500mm)
       const stepCounts = {};
       arr.forEach(x => {
         stepCounts[x.stockStepMm] = (stepCounts[x.stockStepMm] || 0) + 1;
@@ -147,7 +145,6 @@
       return false;
     }
 
-    // Locate header columns dynamically (fallback to standard Col A..H positions)
     const hdr = rawRows[0].map(h => norm(h));
     const findCol = (needle, fallbackIdx) => {
       const idx = hdr.findIndex(h => h.includes(needle));
@@ -185,7 +182,11 @@
           || /^(?:EL|MK|WI|GU|BX|AX|BS|EC|MT)/i.test(code);
 
         if (!isNonSlat) {
-          if (!allowSales) {
+          if (!allowSales || inStock <= 0) {
+            const reasons = [];
+            if (!allowSales) reasons.push("Col H = FALSE");
+            if (inStock <= 0) reasons.push("In Stock = 0");
+            entry.excludeReason = reasons.join(" & ");
             cd300Excluded.push(entry);
           } else if (costEach > 0) {
             const perMetre = isPerMetreStockType(stockType);
@@ -211,7 +212,6 @@
       }
     }
 
-    // Disambiguate duplicate colour names (e.g. White 9016 in 5m and 7m)
     const nameCounts = {};
     cd300Raw.forEach(s => { nameCounts[s.colourName] = (nameCounts[s.colourName] || 0) + 1; });
     cd300Raw.forEach(s => {
@@ -307,7 +307,6 @@
     Compact.state.cd300Groups = cd300Groups;
     Compact.state.stockSyncReport = syncReport;
 
-    // Keep current selection if still valid, else default to SL300WH or first group
     const sel = Compact.state.selectedSlatOption;
     const stillValid =
       (sel.startsWith("group:") && cd300Groups.some(g => `group:${g.id}` === sel)) ||
@@ -352,7 +351,7 @@
           return path;
         }
       } catch (e) {
-        // Ignore fetch errors (e.g. file:// protocol or path not present)
+        // Ignore fetch errors
       }
     }
     return null;
