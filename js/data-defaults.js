@@ -35,6 +35,14 @@
       half: "Half Box (90° Top Only)",
       none: "No Box"
     },
+    AUTO_STOCK_PATHS: [
+      "data/Warehouse_Stock.xlsx",
+      "Warehouse_Stock.xlsx",
+      "data/warehouse_stock.xlsx",
+      "warehouse_stock.xlsx",
+      "data/stock.xlsx",
+      "stock.xlsx"
+    ],
     STORAGE_KEY: "seceuroglide_compact_bom_v2"
   };
 
@@ -91,6 +99,12 @@
 
   Compact.state = {
     appData: Compact.createDefaultData(),
+    stockSourceName: "",
+    cd300Slats: [],
+    cd300ExcludedSlats: [],
+    cd300Groups: [],
+    selectedSlatOption: "default",
+    stockSyncReport: [],
     currentGrid: [],
     selectedCell: null,
     activePriceView: "bom",

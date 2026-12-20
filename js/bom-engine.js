@@ -4,6 +4,52 @@
   const Compact = global.CompactBOM;
   const C = Compact.CONSTANTS;
 
+  Compact.resolveSelectedCd300Slat = function (defaultItem) {
+    const sel = Compact.state.selectedSlatOption || "default";
+
+    if (sel.startsWith("group:")) {
+      const grpId = sel.slice(6);
+      const grp = (Compact.state.cd300Groups || []).find(g => g.id === grpId);
+      if (grp) {
+        return {
+          mode: "group",
+          code: `CD300-${grp.id}`,
+          desc: `CD300 Slat — ${grp.name} (Avg £${grp.avgPrice.toFixed(2)}/m)`,
+          cost: grp.avgPrice,
+          wasteRate: grp.avgPrice,
+          stockStepMm: grp.stockStepMm || 3500,
+          label: `${grp.name} (£${grp.avgPrice.toFixed(2)}/m)`
+        };
+      }
+    }
+
+    if (sel.startsWith("slat:")) {
+      const code = sel.slice(5);
+      const slat = (Compact.state.cd300Slats || []).find(s => s.code === code);
+      if (slat) {
+        return {
+          mode: "slat",
+          code: slat.code,
+          desc: slat.desc,
+          cost: slat.pricePerM,
+          wasteRate: slat.pricePerM,
+          stockStepMm: slat.stockStepMm || 3500,
+          label: `${slat.displayColour} (${slat.code} • £${slat.pricePerM.toFixed(2)}/m)`
+        };
+      }
+    }
+
+    return {
+      mode: "default",
+      code: defaultItem ? defaultItem.code : "SL300WH",
+      desc: defaultItem ? defaultItem.desc : "CD300 unvented white 9016 slat 7m (500)",
+      cost: defaultItem ? defaultItem.cost : 1.26,
+      wasteRate: defaultItem ? defaultItem.wasteRate : 1.14,
+      stockStepMm: defaultItem ? defaultItem.stockStepMm : 3500,
+      label: defaultItem ? `Default (${defaultItem.code} • £${defaultItem.cost.toFixed(2)}/m)` : "Default (SL300WH)"
+    };
+  };
+
   function calcOffcutWaste(cutLenMm, qtyEach, stockStepMm, wasteRatePerM, includeWaste) {
     if (!stockStepMm || !wasteRatePerM) {
       return { wasteMm: 0, wasteCost: 0, rule: "No waste" };
@@ -12,7 +58,7 @@
     const singleWasteMm = Math.max(0, barsUsed * stockStepMm - cutLenMm);
     const totalWasteMm = singleWasteMm * qtyEach;
     const wasteCost = includeWaste ? (totalWasteMm / 1000) * wasteRatePerM : 0;
-    const stepLabel = `${(stockStepMm / 1000).toFixed(1)}m`;
+    const stepLabel = `${(stockStepMm / 1000).toFixed(2).replace(/\.00$/, "")}m`;
     return {
       wasteMm: totalWasteMm,
       wasteCost,
@@ -87,6 +133,9 @@
     const axleCollarQty = Math.max(2, Math.ceil(axleLenMm / 1000));
     const coverCapQty = Math.ceil((2 * guideLenMm) / 400);
 
+    const defaultSlatItem = appData.items.find(it => it.ruleType === "curtain_slat");
+    const activeSlat = Compact.resolveSelectedCd300Slat(defaultSlatItem);
+
     const lines = [];
     let materialTotal = 0;
     let wasteTotal = 0;
@@ -123,6 +172,8 @@
         continue;
       }
 
+      let lineCode = item.code;
+      let lineDesc = item.desc;
       let qty = item.qty;
       let lenMm = 0;
       let matCost = 0;
@@ -213,13 +264,15 @@
 
         case "curtain_slat": {
           rowTypeClass = "wh-row";
+          lineCode = activeSlat.code;
+          lineDesc = activeSlat.desc;
           qty = slatQty;
           lenMm = curtainWidthMm;
-          matCost = qty * (lenMm / 1000) * item.cost;
-          const wRes = calcOffcutWaste(lenMm, qty, item.stockStepMm, item.wasteRate, includeWaste);
+          matCost = qty * (lenMm / 1000) * activeSlat.cost;
+          const wRes = calcOffcutWaste(lenMm, qty, activeSlat.stockStepMm, activeSlat.wasteRate, includeWaste);
           waste = wRes.wasteCost;
           wasteRule = wRes.rule;
-          ruleTag = `W/H: ${qty}×${lenMm}mm`;
+          ruleTag = `W/H: ${qty}×${lenMm}mm (£${activeSlat.cost.toFixed(2)}/m)`;
           ruleClass = "pill-l";
           break;
         }
@@ -270,8 +323,8 @@
 
       lines.push({
         lineKey: item.id,
-        code: item.code,
-        desc: item.desc,
+        code: lineCode,
+        desc: lineDesc,
         group: item.group,
         qty,
         lenMm,
@@ -314,6 +367,9 @@
       curtainWidthMm,
       visibleLathCount,
       slatQty,
+      slatLabel: activeSlat.label,
+      slatCode: activeSlat.code,
+      slatPricePerM: activeSlat.cost,
       endlockQty,
       stapleQty,
       lockingStrapQty,

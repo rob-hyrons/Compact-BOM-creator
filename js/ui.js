@@ -35,6 +35,51 @@
     return "tier-high";
   }
 
+  function populateSlatColourDropdown() {
+    const selEl = document.getElementById("slatColourSelect");
+    if (!selEl) return;
+
+    const groups = Compact.state.cd300Groups || [];
+    const slats = Compact.state.cd300Slats || [];
+    const defaultItem = Compact.state.appData.items.find(it => it.ruleType === "curtain_slat");
+    const defPrice = defaultItem ? defaultItem.cost : 1.26;
+
+    if (!groups.length && !slats.length) {
+      selEl.innerHTML = `<option value="default">Default — White 9016 (${escapeHtml(defaultItem ? defaultItem.code : "SL300WH")} • £${defPrice.toFixed(2)}/m)</option>`;
+      Compact.state.selectedSlatOption = "default";
+      return;
+    }
+
+    let html = "";
+    if (groups.length) {
+      html += `<optgroup label="Collated Colour Groups">`;
+      groups.forEach(g => {
+        const rangeTxt = Math.abs(g.maxPrice - g.minPrice) < 0.01
+          ? `£${g.avgPrice.toFixed(2)}/m`
+          : `Avg £${g.avgPrice.toFixed(2)}/m (£${g.minPrice.toFixed(2)}–£${g.maxPrice.toFixed(2)})`;
+        html += `<option value="group:${escapeHtml(g.id)}">${escapeHtml(g.name)} (${g.slats.length}) — ${rangeTxt}</option>`;
+      });
+      html += `</optgroup>`;
+    }
+
+    if (slats.length) {
+      html += `<optgroup label="Individual CD300 Colours">`;
+      slats.forEach(s => {
+        html += `<option value="slat:${escapeHtml(s.code)}">${escapeHtml(s.displayColour)} (${escapeHtml(s.code)}) — £${s.pricePerM.toFixed(2)}/m</option>`;
+      });
+      html += `</optgroup>`;
+    }
+
+    html += `<optgroup label="Manual / Default"><option value="default">Editable Default (${escapeHtml(defaultItem ? defaultItem.code : "SL300WH")} — £${defPrice.toFixed(2)}/m)</option></optgroup>`;
+
+    selEl.innerHTML = html;
+    selEl.value = Compact.state.selectedSlatOption || "default";
+    if (!selEl.value) {
+      selEl.selectedIndex = 0;
+      Compact.state.selectedSlatOption = selEl.value;
+    }
+  }
+
   function applyTableScale() {
     const wrapper = document.getElementById("matrixWrapper");
     const table = document.getElementById("matrixTable");
@@ -254,7 +299,7 @@
     document.getElementById("drawerTitle").textContent =
       `SeceuroGlide Compact — Over Guide: ${res.ow} × Guide H: ${res.guideLenMm} mm`;
     document.getElementById("drawerSubtitle").textContent =
-      `Clear Opening (Drive-Through): ${res.clearW} × ${res.clearH} mm • Overall (incl. 205mm Box): ${res.ow} × ${res.overallHeightMm} mm`;
+      `Clear Opening: ${res.clearW} × ${res.clearH} mm • Overall: ${res.ow} × ${res.overallHeightMm} mm • Slat: ${res.slatLabel}`;
 
     const modeBanner = res.isPartialBuild
       ? `<div class="mode-banner"><span>Mode: ${C.BUILD_MODE_LABELS[res.buildMode]}</span><span>${C.BOX_MODE_LABELS[res.boxOption]}</span></div>`
@@ -319,9 +364,9 @@
             <div class="sub" id="sumRetSub">Less ${opts.discountPct}% = ${fmtGBP(res.netCost, false)}</div>
           </div>
           <div class="stat-card">
-            <div class="k">Curtain (CD300 55mm)</div>
+            <div class="k">Curtain (${escapeHtml(res.slatCode)} • 55mm)</div>
             <div class="v">${res.slatQty} Slats @ ${res.curtainWidthMm} mm</div>
-            <div class="sub">Endlocks: ${res.endlockQty} &bull; Staples: ${res.stapleQty}</div>
+            <div class="sub">&pound;${res.slatPricePerM.toFixed(2)}/m &bull; Endlocks: ${res.endlockQty} &bull; Staples: ${res.stapleQty}</div>
           </div>
           <div class="stat-card">
             <div class="k">Axle &amp; Locking (60mm)</div>
@@ -519,9 +564,141 @@
   });
 
   // =========================================================================
-  // EDITABLE PRICING INSPECTOR
+  // EDITABLE PRICING & STOCK SYNC INSPECTORS
   // =========================================================================
   function renderInspector() {
+    const groups = Compact.state.cd300Groups || [];
+    const slats = Compact.state.cd300Slats || [];
+    const excluded = Compact.state.cd300ExcludedSlats || [];
+    const syncReport = Compact.state.stockSyncReport || [];
+    const selOpt = Compact.state.selectedSlatOption || "default";
+
+    // 1. Collated CD300 Colour Groups
+    const groupsEl = document.getElementById("cd300GroupsTable");
+    if (groups.length) {
+      groupsEl.innerHTML = `
+        <thead>
+          <tr>
+            <th>Group</th>
+            <th class="num">Colours</th>
+            <th class="num">Price Range (&pound;/m)</th>
+            <th class="num">Group Avg (&pound;/m)</th>
+            <th class="num">Offcut Step</th>
+            <th>Included CD300 Colours</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${groups.map(g => {
+            const isSel = selOpt === `group:${g.id}`;
+            const names = g.slats.map(s => `${s.displayColour} (${s.code}: £${s.pricePerM.toFixed(2)})`).join(", ");
+            return `
+              <tr class="${isSel ? "active-slat-row" : ""}">
+                <td><strong>${escapeHtml(g.name)}</strong></td>
+                <td class="num">${g.slats.length}</td>
+                <td class="num">&pound;${g.minPrice.toFixed(2)} &ndash; &pound;${g.maxPrice.toFixed(2)}</td>
+                <td class="num"><strong>&pound;${g.avgPrice.toFixed(2)}</strong></td>
+                <td class="num">${g.stockStepMm} mm</td>
+                <td style="font-size:11px;color:var(--text-muted);">${escapeHtml(names)}</td>
+                <td><button type="button" class="btn ${isSel ? "btn-active" : ""}" data-select-slat="group:${escapeHtml(g.id)}">${isSel ? "Active" : "Use Group"}</button></td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      `;
+    } else {
+      groupsEl.innerHTML = `<tbody><tr><td style="color:var(--text-muted);">Load your <code>Warehouse_Stock.xlsx</code> file to automatically collate active CD300 slat colours into cost groups.</td></tr></tbody>`;
+    }
+
+    // 2. Individual CD300 Colours
+    const slatsEl = document.getElementById("cd300SlatsTable");
+    if (slats.length) {
+      const slatGroupMap = {};
+      groups.forEach(g => g.slats.forEach(s => { slatGroupMap[s.code] = g.name; }));
+      const exclHtml = excluded.length
+        ? `<tfoot><tr><td colspan="10" style="background:#fef2f2;color:#991b1b;font-size:11px;"><strong>Excluded (${excluded.length} CD300 rows with Col H Allow Sales = FALSE):</strong> ${excluded.map(e => `${escapeHtml(e.code)} (${escapeHtml(e.desc)})`).join(" &bull; ")}</td></tr></tfoot>`
+        : "";
+
+      slatsEl.innerHTML = `
+        <thead>
+          <tr>
+            <th>Stock Code</th>
+            <th>Colour</th>
+            <th>Full Description</th>
+            <th>Collated Group</th>
+            <th class="num">Len (m)</th>
+            <th class="num">Cost Each (&pound;)</th>
+            <th class="num">Price / m (&pound;)</th>
+            <th class="num">Offcut Step</th>
+            <th class="num">In Stock</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${slats.map(s => {
+            const isSel = selOpt === `slat:${s.code}`;
+            return `
+              <tr class="${isSel ? "active-slat-row" : ""}">
+                <td><code>${escapeHtml(s.code)}</code></td>
+                <td><strong>${escapeHtml(s.displayColour)}</strong></td>
+                <td>${escapeHtml(s.desc)}</td>
+                <td><span class="pill pill-l">${escapeHtml(slatGroupMap[s.code] || "-")}</span></td>
+                <td class="num">${s.stockLenM}</td>
+                <td class="num">&pound;${s.costEach.toFixed(2)}</td>
+                <td class="num"><strong>&pound;${s.pricePerM.toFixed(2)}</strong></td>
+                <td class="num">${s.stockStepMm} mm</td>
+                <td class="num">${s.inStock}</td>
+                <td><button type="button" class="btn ${isSel ? "btn-active" : ""}" data-select-slat="slat:${escapeHtml(s.code)}">${isSel ? "Active" : "Select"}</button></td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+        ${exclHtml}
+      `;
+    } else {
+      slatsEl.innerHTML = `<tbody><tr><td style="color:var(--text-muted);">No active CD300 slat rows loaded yet. Click <strong>Import Stock (.xlsx)</strong> or place <code>data/Warehouse_Stock.xlsx</code> in your repository.</td></tr></tbody>`;
+    }
+
+    // 3. BOM Stock Code Cost Check
+    const syncEl = document.getElementById("stockSyncTable");
+    if (syncReport.length) {
+      syncEl.innerHTML = `
+        <thead>
+          <tr>
+            <th>Stock Code</th>
+            <th>Description</th>
+            <th>Unit</th>
+            <th class="num">Default (&pound;)</th>
+            <th class="num">Stock Cost (&pound;)</th>
+            <th>Status</th>
+            <th>Conversion / Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${syncReport.map(r => {
+            let pillCls = "pill-f";
+            if (r.status === "Price Up") pillCls = "pill-up";
+            else if (r.status === "Price Down") pillCls = "pill-down";
+            else if (r.status === "Col H = FALSE") pillCls = "pill-na";
+            return `
+              <tr>
+                <td><code>${escapeHtml(r.code)}</code></td>
+                <td>${escapeHtml(r.desc)}</td>
+                <td>${escapeHtml(r.unit)}</td>
+                <td class="num">&pound;${r.oldCost.toFixed(2)}</td>
+                <td class="num"><strong>&pound;${r.newCost.toFixed(2)}</strong></td>
+                <td><span class="pill ${pillCls}">${escapeHtml(r.status)}</span></td>
+                <td style="font-size:11px;color:var(--text-muted);">${escapeHtml(r.note)}</td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      `;
+    } else {
+      syncEl.innerHTML = `<tbody><tr><td style="color:var(--text-muted);">Import <code>Warehouse_Stock.xlsx</code> to compare and update all BOM stock codes automatically.</td></tr></tbody>`;
+    }
+
+    // 4. Editable Component Table
     const items = Compact.state.appData.items;
     document.getElementById("componentInspectTable").innerHTML = `
       <thead>
@@ -561,6 +738,17 @@
 
   const lookupPanel = document.getElementById("lookupPanel");
 
+  lookupPanel.addEventListener("click", e => {
+    const selBtn = e.target.closest("button[data-select-slat]");
+    if (selBtn) {
+      Compact.state.selectedSlatOption = selBtn.dataset.selectSlat;
+      const selEl = document.getElementById("slatColourSelect");
+      if (selEl) selEl.value = Compact.state.selectedSlatOption;
+      renderInspector();
+      renderMatrix();
+    }
+  });
+
   lookupPanel.addEventListener("change", e => {
     const cb = e.target.closest("input.enable-cb");
     if (!cb) return;
@@ -589,12 +777,58 @@
 
     inp.classList.add("edited");
     markPricesDirty(true);
+    populateSlatColourDropdown();
     renderMatrix();
   });
 
   // =========================================================================
-  // DRAWING & SUMMARY MODAL + SAVE / RESET / CSV / PRINT
+  // STOCK EXCEL IMPORT + DRAG & DROP + DRAWING MODAL + SAVE / RESET / CSV / PRINT
   // =========================================================================
+  function onStockWorkbookLoaded(sourceName) {
+    const count = (Compact.state.cd300Slats || []).length;
+    const badge = document.getElementById("fileStatusBadge");
+    badge.classList.remove("missing", "dirty");
+    document.getElementById("unsavedPill").classList.remove("visible");
+    Compact.state.hasUnsavedPrices = false;
+    document.getElementById("fileStatusText").textContent =
+      `Stock: ${sourceName} (${count} CD300 colours)`;
+
+    populateSlatColourDropdown();
+    renderInspector();
+    renderMatrix();
+  }
+
+  const stockExcelInput = document.getElementById("stockExcelInput");
+  document.getElementById("importStockBtn").addEventListener("click", () => stockExcelInput.click());
+  stockExcelInput.addEventListener("change", e => {
+    if (e.target.files && e.target.files[0]) {
+      Compact.parseStockFile(e.target.files[0], onStockWorkbookLoaded);
+    }
+    e.target.value = "";
+  });
+
+  const dropOverlay = document.getElementById("dropOverlay");
+  window.addEventListener("dragover", e => {
+    e.preventDefault();
+    dropOverlay.classList.add("active");
+  });
+  window.addEventListener("dragleave", e => {
+    if (e.target === dropOverlay) dropOverlay.classList.remove("active");
+  });
+  window.addEventListener("drop", e => {
+    e.preventDefault();
+    dropOverlay.classList.remove("active");
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      Compact.parseStockFile(e.dataTransfer.files[0], onStockWorkbookLoaded);
+    }
+  });
+
+  document.getElementById("slatColourSelect").addEventListener("change", e => {
+    Compact.state.selectedSlatOption = e.target.value;
+    renderInspector();
+    renderMatrix();
+  });
+
   document.getElementById("openDrawingSummaryBtn").addEventListener("click", Compact.openDrawingSummaryModal);
 
   const closeDrawingModal = () => {
@@ -621,7 +855,10 @@
 
   document.getElementById("saveBrowserBtn").addEventListener("click", () => {
     try {
-      localStorage.setItem(C.STORAGE_KEY, JSON.stringify(Compact.state.appData));
+      localStorage.setItem(C.STORAGE_KEY, JSON.stringify({
+        appData: Compact.state.appData,
+        selectedSlatOption: Compact.state.selectedSlatOption
+      }));
       markPricesDirty(false);
       alert("SeceuroGlide Compact pricing edits saved in this browser.");
     } catch (err) {
@@ -629,14 +866,26 @@
     }
   });
 
-  document.getElementById("resetPricesBtn").addEventListener("click", () => {
-    if (!confirm("Reset all SeceuroGlide Compact prices back to defaults?")) return;
+  document.getElementById("resetPricesBtn").addEventListener("click", async () => {
+    if (!confirm("Reset all pricing edits and reload from the Warehouse_Stock workbook (if available)?")) return;
     localStorage.removeItem(C.STORAGE_KEY);
     Compact.state.appData = Compact.createDefaultData();
-    markPricesDirty(false);
-    document.getElementById("fileStatusText").textContent = "Built-in Compact BOM Loaded";
-    renderInspector();
-    renderMatrix();
+    Compact.state.cd300Slats = [];
+    Compact.state.cd300ExcludedSlats = [];
+    Compact.state.cd300Groups = [];
+    Compact.state.stockSyncReport = [];
+    Compact.state.selectedSlatOption = "default";
+
+    const autoPath = await Compact.tryAutoLoadStockWorkbook();
+    if (autoPath) {
+      onStockWorkbookLoaded(autoPath);
+    } else {
+      markPricesDirty(false);
+      document.getElementById("fileStatusText").textContent = "Built-in Compact BOM Loaded";
+      populateSlatColourDropdown();
+      renderInspector();
+      renderMatrix();
+    }
   });
 
   document.getElementById("exportGridBtn").addEventListener("click", () => {
@@ -677,7 +926,7 @@
     const mfgCsvRows = res.mfgBreakdown.map(s => [s.name, s.formula, `${s.time.toFixed(2)} min`, s.cost.toFixed(2)]);
 
     const rows = [
-      ["Product", "SeceuroGlide Compact", "Over Guide Width", `${res.ow}mm`, "Clear Width", `${res.clearW}mm`, "Guide Height", `${res.guideLenMm}mm`, "Clear Height", `${res.clearH}mm`, "Overall Height", `${res.overallHeightMm}mm`, "Box", C.BOX_MODE_LABELS[res.boxOption]],
+      ["Product", "SeceuroGlide Compact", "Slat Colour", res.slatLabel, "Over Guide Width", `${res.ow}mm`, "Clear Width", `${res.clearW}mm`, "Guide Height", `${res.guideLenMm}mm`, "Clear Height", `${res.clearH}mm`, "Overall Height", `${res.overallHeightMm}mm`, "Box", C.BOX_MODE_LABELS[res.boxOption]],
       ["BOM Cost", t.bomCost.toFixed(2), `Net Cost (${opts.marginPct}% Margin)`, t.netCost.toFixed(2), `Retail Price (${opts.discountPct}% Disc)`, t.retailPrice.toFixed(2), "Mfg Time (min)", res.mfgTimeMin.toFixed(2), "Mfg Cost (£)", res.mfgCost.toFixed(2)],
       [],
       ["Stock Code", "Description", "Qty", "Length (mm)", "Material (£)", "Waste (£)", "Total (£)", "Rule", "Waste Rule"],
@@ -755,7 +1004,8 @@
           <div class="print-sub">
             Over Guide Width: <strong>${res.ow} mm</strong> (Clear: ${res.clearW} mm) &bull;
             Guide H: <strong>${res.guideLenMm} mm</strong> (Clear H: ${res.clearH} mm) &bull;
-            Box: <strong>${escapeHtml(C.BOX_MODE_LABELS[res.boxOption])}</strong>
+            Box: <strong>${escapeHtml(C.BOX_MODE_LABELS[res.boxOption])}</strong> &bull;
+            Slat: <strong>${escapeHtml(res.slatLabel)}</strong>
           </div>
         </div>
         <div class="print-meta-right">
@@ -939,11 +1189,12 @@
       <div style="color:#c4b5fd;font-family:var(--mono);font-size:11.5px;margin-bottom:4px;">Mfg: ${res.mfgTimeMin.toFixed(1)} min (${res.mfgHours.toFixed(2)}h) &bull; ${fmtGBP(res.mfgCost, false)}</div>
       <div>Clear Opening (Open): <strong>${res.clearW} &times; ${res.clearH} mm</strong></div>
       <div>Overall (incl. 205 Box): <strong>${res.ow} &times; ${res.overallHeightMm} mm</strong></div>
+      <div>Slat: <strong>${escapeHtml(res.slatLabel)}</strong></div>
       <div>Curtain: <strong>${res.slatQty} slats</strong> (${res.visibleLathCount} visible) @ ${res.curtainWidthMm} mm</div>
     `;
     tooltip.style.display = "block";
     tooltip.style.left = Math.min(window.innerWidth - 370, e.clientX + 14) + "px";
-    tooltip.style.top = Math.min(window.innerHeight - 190, e.clientY + 14) + "px";
+    tooltip.style.top = Math.min(window.innerHeight - 200, e.clientY + 14) + "px";
   });
 
   matrixTable.addEventListener("mouseleave", () => {
@@ -966,23 +1217,45 @@
   });
 
   // =========================================================================
-  // STARTUP
+  // STARTUP: AUTO-LOAD WAREHOUSE_STOCK.XLSX + APPLY SAVED BROWSER EDITS
   // =========================================================================
   function loadSavedPricing() {
     try {
       const raw = localStorage.getItem(C.STORAGE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.items)) {
+      if (parsed && parsed.appData && Array.isArray(parsed.appData.items)) {
+        Compact.state.appData = parsed.appData;
+        if (parsed.selectedSlatOption) Compact.state.selectedSlatOption = parsed.selectedSlatOption;
+        return true;
+      } else if (parsed && Array.isArray(parsed.items)) {
         Compact.state.appData = parsed;
-        document.getElementById("fileStatusText").textContent = "Built-in Compact BOM (+ Browser Edits)";
         return true;
       }
     } catch (e) {}
     return false;
   }
 
-  loadSavedPricing();
-  renderInspector();
-  renderMatrix();
+  async function initApp() {
+    const loadedPath = await Compact.tryAutoLoadStockWorkbook();
+    const hasLocal = loadSavedPricing();
+
+    if (loadedPath) {
+      const count = (Compact.state.cd300Slats || []).length;
+      document.getElementById("fileStatusBadge").classList.remove("missing");
+      document.getElementById("fileStatusText").textContent = hasLocal
+        ? `Stock: ${loadedPath} (${count} CD300 colours + Browser Edits)`
+        : `Stock: ${loadedPath} (${count} CD300 colours)`;
+    } else if (hasLocal) {
+      document.getElementById("fileStatusText").textContent = "Built-in Compact BOM (+ Browser Edits)";
+    } else {
+      document.getElementById("fileStatusText").textContent = "Built-in Compact BOM Loaded";
+    }
+
+    populateSlatColourDropdown();
+    renderInspector();
+    renderMatrix();
+  }
+
+  initApp();
 })(window);
