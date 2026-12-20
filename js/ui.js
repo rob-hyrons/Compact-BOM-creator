@@ -30,8 +30,8 @@
   }
 
   function priceTierClass(bomCost) {
-    if (bomCost < 380) return "tier-low";
-    if (bomCost < 460) return "tier-mid";
+    if (bomCost < 360) return "tier-low";
+    if (bomCost < 430) return "tier-mid";
     return "tier-high";
   }
 
@@ -94,10 +94,10 @@
 
     const currentGrid = [];
     for (let hi = 0; hi < C.GRID_HEIGHTS.length; hi++) {
-      const h = C.GRID_HEIGHTS[hi];
+      const gh = C.GRID_HEIGHTS[hi];
       const row = [];
       for (let wi = 0; wi < C.GRID_WIDTHS.length; wi++) {
-        row.push(Compact.calculateBOM(C.GRID_WIDTHS[wi], h, opts));
+        row.push(Compact.calculateBOM(C.GRID_WIDTHS[wi], gh, opts));
       }
       currentGrid.push(row);
     }
@@ -107,7 +107,7 @@
     const headRow = document.createElement("tr");
     const corner = document.createElement("th");
     corner.className = "corner";
-    corner.textContent = "H \\ OW (mm)";
+    corner.textContent = "Guide H \\ OW";
     headRow.appendChild(corner);
 
     C.GRID_WIDTHS.forEach((w, wi) => {
@@ -120,13 +120,13 @@
 
     const tbody = document.createElement("tbody");
     currentGrid.forEach((row, hi) => {
-      const h = C.GRID_HEIGHTS[hi];
+      const gh = C.GRID_HEIGHTS[hi];
       const tr = document.createElement("tr");
       tr.dataset.row = hi;
 
       const rHead = document.createElement("th");
       rHead.className = "row-head";
-      rHead.textContent = h;
+      rHead.textContent = gh;
       tr.appendChild(rHead);
 
       row.forEach((res, wi) => {
@@ -252,9 +252,9 @@
     if (wasHidden && Compact.state.fitPageActive) setTimeout(applyTableScale, 20);
 
     document.getElementById("drawerTitle").textContent =
-      `SeceuroGlide Compact — OW: ${res.ow} × Clear H: ${res.h} mm`;
+      `SeceuroGlide Compact — Over Guide: ${res.ow} × Guide H: ${res.guideLenMm} mm`;
     document.getElementById("drawerSubtitle").textContent =
-      `Clear W: ${res.clearW} mm • Overall H: ${res.overallHeightMm} mm • Guide: ${res.guideLenMm} mm • Box: ${res.boxLenMm} mm • Curtain: ${res.curtainWidthMm} mm (${res.slatQty} slats)`;
+      `Clear Opening (Drive-Through): ${res.clearW} × ${res.clearH} mm • Overall (incl. 205mm Box): ${res.ow} × ${res.overallHeightMm} mm`;
 
     const modeBanner = res.isPartialBuild
       ? `<div class="mode-banner"><span>Mode: ${C.BUILD_MODE_LABELS[res.buildMode]}</span><span>${C.BOX_MODE_LABELS[res.boxOption]}</span></div>`
@@ -273,6 +273,29 @@
     const body = document.getElementById("drawerBody");
     body.innerHTML = `
       ${modeBanner}
+      <div class="size-confirm-strip" title="Visual confirmation of Clear Opening vs Overall Sizes">
+        <div class="size-confirm-item">
+          <div class="lbl">Clear Opening (Open)</div>
+          <div class="val">${res.clearW} &times; ${res.clearH} mm</div>
+          <div class="hint">Between guides &times; underside of curtain</div>
+        </div>
+        <div class="size-confirm-item">
+          <div class="lbl">Overall Size</div>
+          <div class="val">${res.ow} &times; ${res.overallHeightMm} mm</div>
+          <div class="hint">Back of guides &times; top of 205mm box</div>
+        </div>
+        <div class="size-confirm-item">
+          <div class="lbl">Guides (UPH140)</div>
+          <div class="val">${res.guideLenMm} mm</div>
+          <div class="hint">60 &times; 28.5 mm &bull; 90 mm hang-down</div>
+        </div>
+        <div class="size-confirm-item">
+          <div class="lbl">Box &amp; Curtain</div>
+          <div class="val">205 mm Box</div>
+          <div class="hint">${res.visibleLathCount} visible / ${res.slatQty} BOM slats</div>
+        </div>
+      </div>
+
       <div class="drawer-tabs">
         <button type="button" class="drawer-tab-btn ${!showMfgTab ? "active" : ""}" data-drawer-pane="drawerBomPane">Materials BOM</button>
         <button type="button" class="drawer-tab-btn ${showMfgTab ? "active" : ""}" data-drawer-pane="drawerMfgPane">Mfg Time &amp; Cost</button>
@@ -570,8 +593,32 @@
   });
 
   // =========================================================================
-  // SAVE / RESET / CSV / PRINT
+  // DRAWING & SUMMARY MODAL + SAVE / RESET / CSV / PRINT
   // =========================================================================
+  document.getElementById("openDrawingSummaryBtn").addEventListener("click", Compact.openDrawingSummaryModal);
+
+  const closeDrawingModal = () => {
+    document.getElementById("drawingModal").classList.remove("active");
+    document.getElementById("drawingModalBody").innerHTML = "";
+  };
+  document.getElementById("closeDrawingModalBtn").addEventListener("click", closeDrawingModal);
+  document.getElementById("drawingModal").addEventListener("click", e => {
+    if (e.target.id === "drawingModal") closeDrawingModal();
+  });
+  document.getElementById("downloadSvgBtn").addEventListener("click", () => {
+    const svg = document.getElementById("compactDrawingSvg");
+    const selectedCell = Compact.state.selectedCell;
+    if (!svg || !selectedCell) return;
+    const xml = new XMLSerializer().serializeToString(svg);
+    const blob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `SeceuroGlide-Compact-${selectedCell.ow}x${selectedCell.h}.svg`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
   document.getElementById("saveBrowserBtn").addEventListener("click", () => {
     try {
       localStorage.setItem(C.STORAGE_KEY, JSON.stringify(Compact.state.appData));
@@ -595,7 +642,7 @@
   document.getElementById("exportGridBtn").addEventListener("click", () => {
     const opts = getOptions();
     const viewLabel = Compact.state.activePriceView;
-    const header = ["Clear H \\ Overall W (mm)", ...C.GRID_WIDTHS];
+    const header = ["Guide H \\ Over Guide W (mm)", ...C.GRID_WIDTHS];
     const rows = [header];
     Compact.state.currentGrid.forEach((row, hi) => {
       rows.push([
@@ -630,7 +677,7 @@
     const mfgCsvRows = res.mfgBreakdown.map(s => [s.name, s.formula, `${s.time.toFixed(2)} min`, s.cost.toFixed(2)]);
 
     const rows = [
-      ["Product", "SeceuroGlide Compact", "Overall Width", `${res.ow}mm`, "Clear Width", `${res.clearW}mm`, "Clear Height", `${res.h}mm`, "Guide Cut", `${res.guideLenMm}mm`, "Box", C.BOX_MODE_LABELS[res.boxOption]],
+      ["Product", "SeceuroGlide Compact", "Over Guide Width", `${res.ow}mm`, "Clear Width", `${res.clearW}mm`, "Guide Height", `${res.guideLenMm}mm`, "Clear Height", `${res.clearH}mm`, "Overall Height", `${res.overallHeightMm}mm`, "Box", C.BOX_MODE_LABELS[res.boxOption]],
       ["BOM Cost", t.bomCost.toFixed(2), `Net Cost (${opts.marginPct}% Margin)`, t.netCost.toFixed(2), `Retail Price (${opts.discountPct}% Disc)`, t.retailPrice.toFixed(2), "Mfg Time (min)", res.mfgTimeMin.toFixed(2), "Mfg Cost (£)", res.mfgCost.toFixed(2)],
       [],
       ["Stock Code", "Description", "Qty", "Length (mm)", "Material (£)", "Waste (£)", "Total (£)", "Rule", "Waste Rule"],
@@ -644,7 +691,7 @@
       ...mfgCsvRows,
       ["TOTAL MFG", "", `${res.mfgTimeMin.toFixed(2)} min`, res.mfgCost.toFixed(2)]
     ];
-    Compact.downloadCSV(`BOM-SeceuroGlide-Compact-${res.ow}x${res.h}.csv`, rows);
+    Compact.downloadCSV(`BOM-SeceuroGlide-Compact-${res.ow}x${res.guideLenMm}.csv`, rows);
   });
 
   document.getElementById("printBomPdfBtn").addEventListener("click", () => {
@@ -706,10 +753,9 @@
         <div>
           <h1>SeceuroGlide Compact — Bill of Materials</h1>
           <div class="print-sub">
-            Overall Width: <strong>${res.ow} mm</strong> (Clear: ${res.clearW} mm) &bull;
-            Clear Opening H: <strong>${res.h} mm</strong> &bull;
-            Box: <strong>${escapeHtml(C.BOX_MODE_LABELS[res.boxOption])}</strong> &bull;
-            Mode: <strong>${escapeHtml(C.BUILD_MODE_LABELS[res.buildMode])}</strong>
+            Over Guide Width: <strong>${res.ow} mm</strong> (Clear: ${res.clearW} mm) &bull;
+            Guide H: <strong>${res.guideLenMm} mm</strong> (Clear H: ${res.clearH} mm) &bull;
+            Box: <strong>${escapeHtml(C.BOX_MODE_LABELS[res.boxOption])}</strong>
           </div>
         </div>
         <div class="print-meta-right">
@@ -718,8 +764,8 @@
       </div>
 
       <div class="print-spec-grid">
-        <div class="print-spec-box"><div class="k">Overall Height</div><div class="v">${res.overallHeightMm} mm (incl. 205mm EP)</div></div>
-        <div class="print-spec-box"><div class="k">UPH140 Guides</div><div class="v">2 &times; ${res.guideLenMm} mm</div></div>
+        <div class="print-spec-box"><div class="k">Clear Opening</div><div class="v">${res.clearW} &times; ${res.clearH} mm</div></div>
+        <div class="print-spec-box"><div class="k">Overall (incl. 205 Box)</div><div class="v">${res.ow} &times; ${res.overallHeightMm} mm</div></div>
         <div class="print-spec-box"><div class="k">Curtain (CD300)</div><div class="v">${res.slatQty} slats @ ${res.curtainWidthMm} mm</div></div>
         <div class="print-spec-box"><div class="k">Axle (60mm Oct)</div><div class="v">${res.axleLenMm} mm (${res.lockingStrapQty} straps)</div></div>
       </div>
@@ -748,10 +794,20 @@
         <tbody>${mfgRows}</tbody>
         <tfoot><tr><td colspan="2" class="num">TOTAL MANUFACTURING</td><td class="num">${res.mfgTimeMin.toFixed(2)} min (${res.mfgHours.toFixed(2)} hrs)</td><td class="num">${fmtGBP(res.mfgCost, false)}</td></tr></tfoot>
       </table>
+
+      <div class="print-drawings-page">
+        <div class="print-drawing-block">
+          <h2>Plan &amp; Side View Drawings &mdash; Over Guide: ${res.ow} &times; Guide H: ${res.guideLenMm} mm</h2>
+          ${Compact.buildCompactDrawingSVG(res)}
+        </div>
+        <div class="print-drawing-block">
+          ${Compact.buildConfigurationSummaryHtml(res)}
+        </div>
+      </div>
     `;
 
     const prevTitle = document.title;
-    document.title = `BOM-Compact-${res.ow}x${res.h}`;
+    document.title = `BOM-Compact-${res.ow}x${res.guideLenMm}`;
     window.addEventListener("afterprint", () => {
       document.title = prevTitle;
       printSheet.innerHTML = "";
@@ -792,15 +848,15 @@
     const ch = Math.round(parseFloat(document.getElementById("customH").value));
 
     if (isNaN(cw) || isNaN(ch)) {
-      alert("Please enter valid numeric Overall Width and Clear Opening Height values in mm.");
+      alert("Please enter valid numeric Over Guide Width and Guide Height values in mm.");
       return;
     }
     if (cw < C.MIN_WIDTH_MM || cw > C.MAX_WIDTH_MM) {
-      alert(`Overall Width ${cw} mm is outside the SeceuroGlide Compact range (${C.MIN_WIDTH_MM} mm – ${C.MAX_WIDTH_MM} mm).`);
+      alert(`Over Guide Width ${cw} mm is outside the SeceuroGlide Compact range (${C.MIN_WIDTH_MM} mm – ${C.MAX_WIDTH_MM} mm).`);
       return;
     }
     if (ch < C.MIN_HEIGHT_MM || ch > C.MAX_HEIGHT_MM) {
-      alert(`Clear Opening Height ${ch} mm is outside the SeceuroGlide Compact range (${C.MIN_HEIGHT_MM} mm – ${C.MAX_HEIGHT_MM} mm).`);
+      alert(`Guide Height ${ch} mm is outside the SeceuroGlide Compact range (${C.MIN_HEIGHT_MM} mm – ${C.MAX_HEIGHT_MM} mm).`);
       return;
     }
 
@@ -878,14 +934,15 @@
 
     const res = Compact.state.currentGrid[rIdx][cIdx];
     tooltip.innerHTML = `
-      <div class="tt-title">SeceuroGlide Compact &bull; OW: ${res.ow} &times; Clear H: ${res.h} mm</div>
+      <div class="tt-title">SeceuroGlide Compact &bull; Over Guide: ${res.ow} &times; Guide H: ${res.guideLenMm} mm</div>
       <div class="tt-price">BOM: ${fmtGBP(res.bomCost, false)} &bull; Net: ${fmtGBP(res.netCost, false)} &bull; Retail: ${fmtGBP(res.retailPrice, false)}</div>
       <div style="color:#c4b5fd;font-family:var(--mono);font-size:11.5px;margin-bottom:4px;">Mfg: ${res.mfgTimeMin.toFixed(1)} min (${res.mfgHours.toFixed(2)}h) &bull; ${fmtGBP(res.mfgCost, false)}</div>
-      <div>Clear W: <strong>${res.clearW} mm</strong> &bull; Overall H: <strong>${res.overallHeightMm} mm</strong></div>
-      <div>Curtain: <strong>${res.slatQty} slats</strong> @ ${res.curtainWidthMm} mm &bull; Axle: <strong>${res.axleLenMm} mm</strong> (${res.lockingStrapQty} straps)</div>
+      <div>Clear Opening (Open): <strong>${res.clearW} &times; ${res.clearH} mm</strong></div>
+      <div>Overall (incl. 205 Box): <strong>${res.ow} &times; ${res.overallHeightMm} mm</strong></div>
+      <div>Curtain: <strong>${res.slatQty} slats</strong> (${res.visibleLathCount} visible) @ ${res.curtainWidthMm} mm</div>
     `;
     tooltip.style.display = "block";
-    tooltip.style.left = Math.min(window.innerWidth - 350, e.clientX + 14) + "px";
+    tooltip.style.left = Math.min(window.innerWidth - 370, e.clientX + 14) + "px";
     tooltip.style.top = Math.min(window.innerHeight - 190, e.clientY + 14) + "px";
   });
 

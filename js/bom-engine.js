@@ -22,7 +22,7 @@
     };
   }
 
-  function calculateManufacturingTime(ow, h, guideLenMm, slatQty, opts) {
+  function calculateManufacturingTime(ow, guideLenMm, slatQty, opts) {
     const owM = ow / 1000;
     const guideM = guideLenMm / 1000;
     const buildMode = opts.partBuildMode || "none";
@@ -31,13 +31,13 @@
     const hourlyRate = Math.max(0, opts.mfgHourlyRate !== undefined ? (parseFloat(opts.mfgHourlyRate) || 0) : 14);
 
     const steps = [
-      { name: "Pre-picking",                     formula: "15 min",                              time: 15,                          include: true },
-      { name: "Slat Cutting",                    formula: `(${slatQty} * ${owM.toFixed(2)}m) * 0.20`, time: (slatQty * owM) * 0.20,  include: !isAxleOnly },
-      { name: "Curtain Assembly",                formula: `(${slatQty} * 1.10) + 30`,            time: (slatQty * 1.10) + 30,       include: !isAxleOnly },
-      { name: "Bottom Slat & Safety Edge",       formula: "18 min",                              time: 18,                          include: !isAxleOnly },
-      { name: "Axle & Motor Assembly",           formula: `(${owM.toFixed(2)}m * 4.0) + 25`,     time: (owM * 4.0) + 25,            include: !isCurtainOnly },
-      { name: "Box & Guide Preparation",         formula: `(${guideM.toFixed(2)}m * 6) + 25`,   time: (guideM * 6) + 25,           include: !isAxleOnly && !isCurtainOnly },
-      { name: "Packing & Dispatch",              formula: "35 min",                              time: 35,                          include: true }
+      { name: "Pre-picking",               formula: "15 min",                              time: 15,                        include: true },
+      { name: "Slat Cutting",              formula: `(${slatQty} * ${owM.toFixed(2)}m) * 0.20`, time: (slatQty * owM) * 0.20, include: !isAxleOnly },
+      { name: "Curtain Assembly",          formula: `(${slatQty} * 1.10) + 30`,            time: (slatQty * 1.10) + 30,     include: !isAxleOnly },
+      { name: "Bottom Slat & Safety Edge", formula: "18 min",                              time: 18,                        include: !isAxleOnly },
+      { name: "Axle & Motor Assembly",     formula: `(${owM.toFixed(2)}m * 4.0) + 25`,     time: (owM * 4.0) + 25,          include: !isCurtainOnly },
+      { name: "Box & Guide Preparation",   formula: `(${guideM.toFixed(2)}m * 6) + 25`,   time: (guideM * 6) + 25,         include: !isAxleOnly && !isCurtainOnly },
+      { name: "Packing & Dispatch",        formula: "35 min",                              time: 35,                        include: true }
     ];
 
     const breakdown = steps
@@ -59,7 +59,9 @@
     };
   }
 
-  Compact.calculateBOM = function (ow, h, opts) {
+  // ow = Over Guide Width (back of guides, mm)
+  // guideH = Guide Height (mm)
+  Compact.calculateBOM = function (ow, guideH, opts) {
     const appData = Compact.state.appData;
     const boxOption = opts.boxOption || "full";
     const buildMode = opts.partBuildMode || "none";
@@ -69,13 +71,15 @@
     const includeWaste = opts.includeWaste !== false;
 
     const clearW = Math.max(0, ow - 2 * C.GUIDE_WIDTH_MM);
-    const guideLenMm = h + C.GUIDE_ALLOWANCE_MM;
+    const guideLenMm = guideH;
+    const clearH = Math.max(0, guideH - C.BOTTOM_HANGDOWN_MM);
     const overallHeightMm = guideLenMm + C.ENDPLATE_SIZE_MM;
     const boxLenMm = Math.max(0, ow - C.BOX_ENDPLATE_ALLOW_MM);
     const axleLenMm = Math.max(0, ow - C.AXLE_ALLOW_MM);
     const curtainWidthMm = Math.max(0, ow - C.CURTAIN_ALLOW_MM);
 
-    const slatQty = Math.ceil((h + 45) / C.SLAT_PITCH_MM);
+    const visibleLathCount = Math.floor(clearH / C.SLAT_PITCH_MM);
+    const slatQty = Math.ceil((guideH - 25) / C.SLAT_PITCH_MM);
     const endlockQty = Math.floor(slatQty / 2) * 2;
     const stapleQty = (slatQty + 1) * 3;
     const lockingStrapQty = Math.max(2, Math.ceil(curtainWidthMm / 700));
@@ -89,7 +93,7 @@
 
     for (const item of appData.items) {
       if (isCurtainOnly) {
-        const curtainAllowed = ["SL300WH", "EL301I0", "SL404A0", "BS110E1", "BS771B1", "BS780B1", "TEXT"].includes(item.ruleType === "curtain_slat" ? "SL300WH" : item.id);
+        const curtainAllowed = ["SL300WH", "EL301I0", "SL404A0", "BS110E1", "BS771B1", "BS780B1", "TEXT"].includes(item.id);
         if (!curtainAllowed) continue;
       } else if (isAxleOnly) {
         const axleAllowed = ["AX658R0", "AX600C0", "AX280B0", "AX606E0", "AX070C0", "AX070L0", "MT850A1", "MT710P0", "MK700B3", "MT110M1", "MT902M2", "MT909M0"].includes(item.id);
@@ -254,7 +258,7 @@
             waste = wRes.wasteCost;
             wasteRule = wRes.rule;
           }
-          ruleTag = `H: ${qty}×(H+70)`;
+          ruleTag = `H: ${qty}×${guideLenMm}mm`;
           ruleClass = "pill-h";
           break;
         }
@@ -288,7 +292,7 @@
     const netCost = bomCost / (1 - mFrac);
     const retailPrice = netCost / (1 - dFrac);
 
-    const mfg = calculateManufacturingTime(ow, h, guideLenMm, slatQty, opts);
+    const mfg = calculateManufacturingTime(ow, guideLenMm, slatQty, opts);
 
     const displayPrice = Compact.state.activePriceView === "net"
       ? netCost
@@ -299,13 +303,16 @@
     return {
       valid: true,
       ow,
-      h,
+      h: guideH,
+      guideH,
       clearW,
+      clearH,
       guideLenMm,
       overallHeightMm,
       boxLenMm,
       axleLenMm,
       curtainWidthMm,
+      visibleLathCount,
       slatQty,
       endlockQty,
       stapleQty,
