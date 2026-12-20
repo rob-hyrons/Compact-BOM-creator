@@ -9,9 +9,9 @@
   const GH_SETTINGS_KEY = "compact_bom_gh_push_v1";
 
   const imgState = {
-    imageMap: {},          // { "SL300WH": "images/parts/sl300wh.webp" }
-    pendingBlobs: {},      // { "images/parts/sl300wh.webp": { blob, dataUrl, uint8, filename, sizeBytes } }
-    selectedCodes: new Set(),
+    imageMap: {},          // { "AX070L0": "images/parts/ax070l0.webp" }
+    pendingBlobs: {},      // { "images/parts/ax070l0.webp": { blob, dataUrl, uint8, filename, sizeBytes } }
+    selectedCode: "",      // Strictly ONE stock code selected at a time
     searchText: "",
     filterMode: "bom",     // "bom" | "cd300" | "all" | "missing" | "linked"
     staged: null,          // { blob, dataUrl, uint8, filename, width, height, sizeBytes }
@@ -144,13 +144,8 @@
       .replace(/^-+|-+$/g, "") || "part";
   }
 
-  function suggestFilenameFromSelection() {
-    const arr = Array.from(imgState.selectedCodes);
-    if (!arr.length) return "part-image.webp";
-    if (arr.length === 1) return `${sanitizeFilenameBase(arr[0])}.webp`;
-    const allCd300 = arr.every(c => c.startsWith("SL300"));
-    if (allCd300) return "cd300-slat.webp";
-    return `${sanitizeFilenameBase(arr[0])}-group.webp`;
+  function filenameForCode(code) {
+    return code ? `${sanitizeFilenameBase(code)}.webp` : "part-image.webp";
   }
 
   function compressImageToWebP(file) {
@@ -183,16 +178,12 @@
             const buf = await blob.arrayBuffer();
             const uint8 = new Uint8Array(buf);
             const dataUrl = canvas.toDataURL("image/webp", 0.85);
-            const filenameInput = document.getElementById("imgFilenameInput");
-            const suggested = (filenameInput && filenameInput.value.trim())
-              ? `${sanitizeFilenameBase(filenameInput.value)}.webp`
-              : suggestFilenameFromSelection();
 
             resolve({
               blob,
               uint8,
               dataUrl,
-              filename: suggested,
+              filename: filenameForCode(imgState.selectedCode),
               width: w,
               height: h,
               sizeBytes: uint8.length
@@ -242,7 +233,7 @@
       lv.setUint32(0, 0x04034b50, true);
       lv.setUint16(4, 20, true);
       lv.setUint16(6, 0x0800, true);
-      lv.setUint16(8, 0, true); // STORE (no compression needed for WebP/small JSON)
+      lv.setUint16(8, 0, true);
       lv.setUint16(10, 0, true);
       lv.setUint16(12, 0, true);
       lv.setUint32(14, crc, true);
@@ -382,31 +373,18 @@
     const imgSrc = Compact.getPartImageSrc(code);
     const repoPath = imgState.imageMap[code] || "";
 
-    const sharedCodes = repoPath
-      ? Object.keys(imgState.imageMap).filter(k => imgState.imageMap[k] === repoPath && k !== code).sort()
-      : [];
-
     document.getElementById("partImageModalTitle").textContent = `Part Details — ${code}`;
     document.getElementById("partImageModalFooterNote").textContent = repoPath
-      ? `Linked image: ${repoPath}`
-      : "No image linked to this stock code yet";
+      ? `Image file: ${repoPath}`
+      : "No image assigned to this stock code yet";
 
     const previewHtml = imgSrc
       ? `<img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(code)}" class="part-preview-img" />`
       : `<div class="part-preview-empty">
            <div style="font-size:28px;margin-bottom:6px;">&#128247;</div>
-           <strong>No image linked to <code>${escapeHtml(code)}</code> yet.</strong>
-           <div style="margin-top:4px;font-size:11.5px;">Click <em>Link / Change Image in Part Images</em> below to assign one.</div>
+           <strong>No image assigned to <code>${escapeHtml(code)}</code> yet.</strong>
+           <div style="margin-top:4px;font-size:11.5px;">Click <em>Assign / Change Image in Part Images</em> below to upload one.</div>
          </div>`;
-
-    const sharedHtml = sharedCodes.length
-      ? `<div class="part-meta-box" style="grid-column:1 / -1;">
-           <div class="k">Also Linked to This Image (${sharedCodes.length})</div>
-           <div class="part-shared-chips">
-             ${sharedCodes.map(sc => `<button type="button" class="stock-code-btn has-img" data-part-code="${escapeHtml(sc)}">${escapeHtml(sc)}</button>`).join("")}
-           </div>
-         </div>`
-      : "";
 
     const bomCostText = part.bomCost !== undefined && part.bomCost !== null
       ? `${fmtGBP(part.bomCost, false)} (${part.bomUnit || ""})`
@@ -424,7 +402,6 @@
         <div class="part-meta-box" style="grid-column:1 / -1;"><div class="k">Description</div><div class="v">${escapeHtml((stockEntry && stockEntry.desc) || part.desc || "-")}</div></div>
         <div class="part-meta-box"><div class="k">BOM Unit Cost</div><div class="v">${escapeHtml(bomCostText)}</div></div>
         <div class="part-meta-box"><div class="k">Warehouse Stock</div><div class="v">${escapeHtml(stockQtyText)}</div></div>
-        ${sharedHtml}
       </div>
     `;
 
@@ -432,7 +409,7 @@
   };
 
   // =========================================================================
-  // RENDER PART IMAGES MANAGER TAB
+  // RENDER PART IMAGES MANAGER TAB (STRICT 1-TO-1 STOCK CODE -> IMAGE)
   // =========================================================================
   Compact.renderPartImagesManager = function () {
     const host = document.getElementById("imagesInspector");
@@ -456,7 +433,9 @@
     const shown = filtered.slice(0, MAX_RENDER);
     const linkedCount = Object.keys(imgState.imageMap).length;
     const pendingEntries = Object.entries(imgState.pendingBlobs);
-    const selList = Array.from(imgState.selectedCodes).sort();
+    const selCode = imgState.selectedCode || "";
+    const selPart = selCode ? allParts.find(p => p.code === selCode) : null;
+    const selCurrentSrc = selCode ? Compact.getPartImageSrc(selCode) : "";
     const ghCfg = loadGhSettings();
 
     const filterBtn = (mode, label) =>
@@ -464,17 +443,17 @@
 
     const listRowsHtml = shown.length
       ? shown.map(p => {
-          const checked = imgState.selectedCodes.has(p.code);
+          const isSelected = selCode === p.code;
           const thumbSrc = Compact.getPartImageSrc(p.code);
           const thumbHtml = thumbSrc
             ? `<img src="${escapeHtml(thumbSrc)}" alt="" class="img-thumb-sm" />`
             : `<div class="img-thumb-placeholder">—</div>`;
           const metaPill = imgState.imageMap[p.code]
-            ? `<span class="pill pill-w" title="${escapeHtml(imgState.imageMap[p.code])}">Linked</span>`
+            ? `<span class="pill pill-w" title="${escapeHtml(imgState.imageMap[p.code])}">Has Image</span>`
             : `<span class="pill pill-f">${escapeHtml(p.group)}</span>`;
           return `
-            <label class="img-stock-row ${checked ? "is-selected" : ""}">
-              <input type="checkbox" class="img-code-cb" data-code="${escapeHtml(p.code)}" ${checked ? "checked" : ""} />
+            <label class="img-stock-row ${isSelected ? "is-selected" : ""}">
+              <input type="radio" name="partImgSel" class="img-code-radio" data-code="${escapeHtml(p.code)}" ${isSelected ? "checked" : ""} />
               ${thumbHtml}
               <code><strong>${escapeHtml(p.code)}</strong></code>
               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(p.desc)}">${escapeHtml(p.desc)}</span>
@@ -488,6 +467,28 @@
       ? `<div style="padding:6px 10px;background:#fffbeb;color:#92400e;font-size:11px;border-top:1px solid var(--border-light);">Showing first ${MAX_RENDER} of ${filtered.length} matching codes — type in the search box to narrow results.</div>`
       : "";
 
+    const selectedSummaryHtml = selCode
+      ? `<div style="margin-bottom:10px;padding:8px 10px;border-radius:6px;background:#eff6ff;border:1px solid #bfdbfe;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+           <div style="font-size:12px;">
+             Selected: <code><strong>${escapeHtml(selCode)}</strong></code>
+             ${selPart ? `<span style="color:var(--text-muted);"> &mdash; ${escapeHtml(selPart.desc)}</span>` : ""}
+           </div>
+           ${imgState.imageMap[selCode]
+             ? `<button type="button" class="btn btn-danger" id="unlinkSelectedBtn" style="padding:3px 8px;">Remove Image</button>`
+             : ""}
+         </div>`
+      : `<div style="margin-bottom:10px;padding:8px 10px;border-radius:6px;background:#fffbeb;border:1px solid #fde68a;font-size:11.5px;color:#92400e;">
+           Click any stock code on the left first to assign its individual image.
+         </div>`;
+
+    const currentImgPreviewHtml = (!imgState.staged && selCurrentSrc)
+      ? `<div class="img-staged-box">
+           <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Current Image for ${escapeHtml(selCode)}</div>
+           <img src="${escapeHtml(selCurrentSrc)}" alt="${escapeHtml(selCode)}" class="img-staged-preview" />
+           <div style="font-size:11px;color:var(--text-muted);">File: <code>${escapeHtml(imgState.imageMap[selCode])}</code></div>
+         </div>`
+      : "";
+
     const stagedHtml = imgState.staged
       ? `<div class="img-staged-box">
            <img src="${escapeHtml(imgState.staged.dataUrl)}" alt="Staged Preview" class="img-staged-preview" />
@@ -497,13 +498,13 @@
            </div>
            <div class="control-group">
              <label for="imgFilenameInput">Save as:</label>
-             <input type="text" id="imgFilenameInput" value="${escapeHtml(imgState.staged.filename)}" style="flex:1;font-family:var(--mono);" />
+             <input type="text" id="imgFilenameInput" value="${escapeHtml(filenameForCode(selCode))}" style="flex:1;font-family:var(--mono);" readonly />
            </div>
            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-             <button type="button" class="btn btn-primary" id="linkImageBtn" ${selList.length ? "" : "disabled"}>
-               &#128279; Link Image to ${selList.length} Selected Code${selList.length === 1 ? "" : "s"}
+             <button type="button" class="btn btn-primary" id="linkImageBtn" ${selCode ? "" : "disabled"}>
+               &#128190; Save Image for ${escapeHtml(selCode || "...")}
              </button>
-             <button type="button" class="btn" id="clearStagedBtn">Clear Image</button>
+             <button type="button" class="btn" id="clearStagedBtn">Cancel</button>
            </div>
          </div>`
       : "";
@@ -523,22 +524,22 @@
     host.innerHTML = `
       <div class="lookup-topbar">
         <div class="info">
-          <strong>Static Part Image Mapper (Cloudflare Pages + GitHub)</strong>
-          Select one or more stock codes on the left, drop a photo on the right, and link them together. Then download the <code>.zip</code> pack (<code>data/part-images.json</code> + <code>images/parts/*.webp</code>) to upload to your GitHub repo—or push directly via GitHub token.
+          <strong>Individual Part Image Manager (1-to-1 per Stock Code)</strong>
+          Click a single stock code on the left, drop its photo on the right, and click <strong>Save Image</strong>. Each stock code saves to its own <code>images/parts/&lt;code&gt;.webp</code> file with no cross-linking.
         </div>
         <div class="actions">
-          <span class="pill pill-w" style="font-size:11.5px;padding:4px 9px;">${linkedCount} Linked Codes</span>
+          <span class="pill pill-w" style="font-size:11.5px;padding:4px 9px;">${linkedCount} Stock Codes with Images</span>
+          ${linkedCount ? `<button type="button" class="btn btn-danger" id="clearAllLinksBtn" title="Clear all current image links so you can start fresh">Clear All Links</button>` : ""}
           ${imgState.mapDirty ? `<span class="unsaved-pill visible">Pending export / push</span>` : ""}
         </div>
       </div>
 
       <div class="img-manager-grid">
         <div class="card">
-          <h3>1. Select Stock Code(s) <span class="sub">${selList.length} selected &bull; ${filtered.length} shown</span></h3>
+          <h3>1. Select a Stock Code <span class="sub">${selCode ? `Selected: ${escapeHtml(selCode)}` : "None selected"} &bull; ${filtered.length} shown</span></h3>
           <div class="img-toolbar-row">
-            <input type="text" id="imgSearchInput" class="img-search-in" placeholder="Search code or description (e.g. SL300, BX751E0, rollixo)..." value="${escapeHtml(imgState.searchText)}" />
-            <button type="button" class="btn" id="imgSelectShownBtn" title="Tick all visible rows">Select Shown</button>
-            <button type="button" class="btn" id="imgClearSelBtn">Clear (${selList.length})</button>
+            <input type="text" id="imgSearchInput" class="img-search-in" placeholder="Search code or description (e.g. SL300WH, BX751E0, rollixo)..." value="${escapeHtml(imgState.searchText)}" />
+            ${selCode ? `<button type="button" class="btn" id="imgClearSelBtn">Deselect</button>` : ""}
           </div>
           <div class="img-filter-pills">
             ${filterBtn("bom", "BOM & CD300 Parts")}
@@ -551,23 +552,20 @@
             ${listRowsHtml}
             ${truncNote}
           </div>
-          ${selList.length ? `
-            <div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <span style="font-size:11px;color:#1e40af;font-weight:600;">Selected: <code>${escapeHtml(selList.slice(0, 8).join(", "))}${selList.length > 8 ? ` +${selList.length - 8} more` : ""}</code></span>
-              <button type="button" class="btn btn-danger" id="unlinkSelectedBtn" style="padding:3px 9px;">Unlink Selected</button>
-            </div>` : ""}
         </div>
 
         <div class="card">
-          <h3>2. Upload &amp; Export to GitHub <span class="sub">Auto-resized to WebP (&le;1000px)</span></h3>
+          <h3>2. Upload Photo for Selected Code <span class="sub">Auto-resized to WebP (&le;1000px)</span></h3>
+          ${selectedSummaryHtml}
           <input type="file" id="partImgFileInput" accept="image/*" style="display:none" />
           <div class="img-dropzone" id="partImgDropzone">
             <div style="font-size:24px;margin-bottom:4px;">&#128247;</div>
-            <strong>Drop part image here or click to browse</strong>
-            <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">PNG, JPG, WebP supported &bull; Automatically compressed in-browser</div>
+            <strong>${selCode ? `Drop photo for ${escapeHtml(selCode)} here (or click to browse)` : "Select a stock code on the left, then drop photo here"}</strong>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">PNG, JPG, WebP supported &bull; Each code gets its own individual image</div>
           </div>
 
           ${stagedHtml}
+          ${currentImgPreviewHtml}
 
           <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-light);">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
@@ -637,30 +635,20 @@
       });
     });
 
-    host.querySelectorAll("input.img-code-cb").forEach(cb => {
-      cb.addEventListener("change", () => {
-        const code = cb.dataset.code;
-        if (cb.checked) imgState.selectedCodes.add(code);
-        else imgState.selectedCodes.delete(code);
+    host.querySelectorAll("input.img-code-radio").forEach(radio => {
+      radio.addEventListener("change", () => {
+        imgState.selectedCode = radio.dataset.code;
         if (imgState.staged) {
-          imgState.staged.filename = suggestFilenameFromSelection();
+          imgState.staged.filename = filenameForCode(imgState.selectedCode);
         }
         Compact.renderPartImagesManager();
       });
     });
 
-    const selShownBtn = document.getElementById("imgSelectShownBtn");
-    if (selShownBtn) {
-      selShownBtn.addEventListener("click", () => {
-        host.querySelectorAll("input.img-code-cb").forEach(cb => imgState.selectedCodes.add(cb.dataset.code));
-        Compact.renderPartImagesManager();
-      });
-    }
-
     const clearSelBtn = document.getElementById("imgClearSelBtn");
     if (clearSelBtn) {
       clearSelBtn.addEventListener("click", () => {
-        imgState.selectedCodes.clear();
+        imgState.selectedCode = "";
         Compact.renderPartImagesManager();
       });
     }
@@ -668,7 +656,24 @@
     const unlinkBtn = document.getElementById("unlinkSelectedBtn");
     if (unlinkBtn) {
       unlinkBtn.addEventListener("click", () => {
-        imgState.selectedCodes.forEach(c => delete imgState.imageMap[c]);
+        if (!imgState.selectedCode) return;
+        const oldPath = imgState.imageMap[imgState.selectedCode];
+        delete imgState.imageMap[imgState.selectedCode];
+        if (oldPath && !Object.values(imgState.imageMap).includes(oldPath)) {
+          delete imgState.pendingBlobs[oldPath];
+        }
+        imgState.mapDirty = true;
+        refreshAllViewsAfterImageChange();
+      });
+    }
+
+    const clearAllBtn = document.getElementById("clearAllLinksBtn");
+    if (clearAllBtn) {
+      clearAllBtn.addEventListener("click", () => {
+        if (!confirm("Remove all image links in this session so you can assign fresh individual images?")) return;
+        imgState.imageMap = {};
+        imgState.pendingBlobs = {};
+        imgState.staged = null;
         imgState.mapDirty = true;
         refreshAllViewsAfterImageChange();
       });
@@ -678,6 +683,10 @@
     const dropzone = document.getElementById("partImgDropzone");
 
     const handlePickedImage = async file => {
+      if (!imgState.selectedCode) {
+        alert("Please select a stock code on the left first.");
+        return;
+      }
       if (!file || !file.type.startsWith("image/")) {
         alert("Please drop or select a valid image file (PNG, JPG, WebP).");
         return;
@@ -691,7 +700,13 @@
     };
 
     if (dropzone && fileInput) {
-      dropzone.addEventListener("click", () => fileInput.click());
+      dropzone.addEventListener("click", () => {
+        if (!imgState.selectedCode) {
+          alert("Please select a stock code on the left first.");
+          return;
+        }
+        fileInput.click();
+      });
       fileInput.addEventListener("change", e => {
         if (e.target.files && e.target.files[0]) handlePickedImage(e.target.files[0]);
         e.target.value = "";
@@ -715,21 +730,15 @@
       });
     }
 
-    const filenameIn = document.getElementById("imgFilenameInput");
-    if (filenameIn && imgState.staged) {
-      filenameIn.addEventListener("input", () => {
-        imgState.staged.filename = filenameIn.value;
-      });
-    }
-
     const linkBtn = document.getElementById("linkImageBtn");
     if (linkBtn && imgState.staged) {
       linkBtn.addEventListener("click", () => {
-        if (!imgState.selectedCodes.size) {
-          alert("Tick at least one stock code on the left first.");
+        const code = imgState.selectedCode;
+        if (!code) {
+          alert("Select a stock code on the left first.");
           return;
         }
-        const safeName = `${sanitizeFilenameBase(imgState.staged.filename)}.webp`;
+        const safeName = filenameForCode(code);
         const repoPath = `images/parts/${safeName}`;
 
         imgState.pendingBlobs[repoPath] = {
@@ -740,10 +749,7 @@
           sizeBytes: imgState.staged.sizeBytes
         };
 
-        imgState.selectedCodes.forEach(code => {
-          imgState.imageMap[code] = repoPath;
-        });
-
+        imgState.imageMap[code] = repoPath;
         imgState.mapDirty = true;
         imgState.staged = null;
         refreshAllViewsAfterImageChange();
@@ -843,10 +849,6 @@
     partModal.addEventListener("click", e => {
       if (e.target.id === "partImageModal") closePartModal();
     });
-    partModal.addEventListener("click", e => {
-      const chipBtn = e.target.closest("button[data-part-code]");
-      if (chipBtn) Compact.openPartImageModal(chipBtn.dataset.partCode);
-    });
   }
 
   const assignBtn = document.getElementById("assignPartImageFromModalBtn");
@@ -854,7 +856,7 @@
     assignBtn.addEventListener("click", () => {
       const code = imgState.modalCode;
       closePartModal();
-      if (code) imgState.selectedCodes.add(code);
+      imgState.selectedCode = code || "";
       imgState.filterMode = "all";
       imgState.searchText = code || "";
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
