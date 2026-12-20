@@ -113,6 +113,7 @@
       <button class="tab-btn active" data-tab="matrixPanel">Matrix</button>
       <button class="tab-btn" data-tab="lookupPanel">Lookup Tables &amp; Pricing</button>
       <button class="tab-btn" data-tab="formulasPanel">BOM &amp; Mfg Formulas</button>
+      <button class="tab-btn" data-tab="imagesPanel">Part Images</button>
     </div>
   </div>
 
@@ -128,7 +129,7 @@
         <div class="lookup-topbar">
           <div class="info">
             <strong>Editable SeceuroGlide Compact Component Pricing &amp; Warehouse Stock Sync</strong>
-            Import your <code>Warehouse_Stock</code> Excel file (or place it in the repository at <code>data/Warehouse_Stock.xlsx</code>) to auto-update stock costs and collate active <strong>CD300</strong> slat colours into pricing groups. Rows with Column H = <code>FALSE</code> are automatically excluded.
+            Import your <code>Warehouse_Stock</code> Excel file (or place it in the repository at <code>data/Warehouse_Stock.xlsx</code>) to auto-update stock costs and collate active <strong>CD300</strong> slat colours into pricing groups. Rows with Column H = <code>FALSE</code> or Column C (<code>In Stock</code>) &le; <code>0</code> are excluded from the colour range.
           </div>
           <div class="actions">
             <span class="unsaved-pill" id="unsavedPill">Unsaved price changes</span>
@@ -143,7 +144,7 @@
         </div>
 
         <div class="card">
-          <h3>CD300 Curtain Slat Colours (<code>Warehouse_Stock</code>) <span class="sub">Active rows (Col H = TRUE) &bull; Price/m = Cost Each &divide; Stock Length</span></h3>
+          <h3>CD300 Curtain Slat Colours (<code>Warehouse_Stock</code>) <span class="sub">Active rows (Col H = TRUE &amp; In Stock &gt; 0) &bull; Price/m = Cost Each &divide; Stock Length</span></h3>
           <table class="data-table" id="cd300SlatsTable"></table>
         </div>
 
@@ -215,6 +216,10 @@
       </div>
     </div>
 
+    <div class="view-panel" id="imagesPanel">
+      <div class="inspector" id="imagesInspector"></div>
+    </div>
+
     <aside class="drawer hidden" id="bomDrawer">
       <div class="drawer-header">
         <div>
@@ -251,6 +256,21 @@
   </div>
 </div>
 
+<!-- Part Image Preview Modal -->
+<div class="modal-backdrop" id="partImageModal">
+  <div class="modal-card part-modal-card">
+    <div class="modal-header">
+      <h3 id="partImageModalTitle">Part Image</h3>
+      <button type="button" class="btn btn-dark" id="closePartImageModalBtn">&times; Close</button>
+    </div>
+    <div class="modal-body" id="partImageModalBody"></div>
+    <div class="modal-footer">
+      <span id="partImageModalFooterNote" style="font-size:11.5px;color:var(--text-muted)"></span>
+      <button type="button" class="btn btn-teal" id="assignPartImageFromModalBtn">&#128247; Link / Change Image in Part Images</button>
+    </div>
+  </div>
+</div>
+
 <div id="tooltip"></div>
 <div class="drop-overlay" id="dropOverlay">Drop Warehouse_Stock (.xlsx / .xls) workbook to update stock costs &amp; CD300 colours</div>
 <div id="printSheet" class="print-sheet" aria-hidden="true"></div>
@@ -260,6 +280,7 @@
 <script src="js/excel-io.js"></script>
 <script src="js/bom-engine.js"></script>
 <script src="js/drawing-view.js"></script>
+<script src="js/part-images.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>
