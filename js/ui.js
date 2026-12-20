@@ -817,7 +817,7 @@
   });
 
   // =========================================================================
-  // STOCK EXCEL IMPORT + DRAG & DROP + DRAWING MODAL + SAVE / RESET / CSV / PRINT
+  // STOCK EXCEL IMPORT + DRAG & DROP + MODALS + SAVE / RESET / CSV / PRINT
   // =========================================================================
   function onStockWorkbookLoaded(sourceName) {
     const count = (Compact.state.cd300Slats || []).length;
@@ -847,7 +847,6 @@
 
   const dropOverlay = document.getElementById("dropOverlay");
   window.addEventListener("dragover", e => {
-    // Only show Excel drop overlay if not dragging inside the Part Images dropzone
     if (e.target.closest && e.target.closest("#partImgDropzone")) return;
     if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
       const activeTab = document.querySelector(".tab-btn.active")?.dataset.tab;
@@ -876,6 +875,18 @@
   });
 
   document.getElementById("openDrawingSummaryBtn").addEventListener("click", Compact.openDrawingSummaryModal);
+  const openBomLayoutBtn = document.getElementById("openBomImageLayoutBtn");
+  if (openBomLayoutBtn && typeof Compact.openBomImageLayoutModal === "function") {
+    openBomLayoutBtn.addEventListener("click", Compact.openBomImageLayoutModal);
+  }
+
+  const assignFromModalBtn = document.getElementById("assignPartImageFromModalBtn");
+  if (assignFromModalBtn) {
+    assignFromModalBtn.addEventListener("click", () => {
+      const bomLayoutModal = document.getElementById("bomLayoutModal");
+      if (bomLayoutModal) bomLayoutModal.classList.remove("active");
+    });
+  }
 
   const closeDrawingModal = () => {
     document.getElementById("drawingModal").classList.remove("active");
