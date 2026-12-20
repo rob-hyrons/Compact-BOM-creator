@@ -1,4 +1,3 @@
-```css
 :root {
   --bg: #f1f5f9;
   --surface: #ffffff;
@@ -361,4 +360,4 @@ table.bom-table tr.custom-bom-row { background: #f5f3ff; }
   table.print-table td.num, table.print-table th.num { text-align: right; font-family: var(--mono); }
   table.print-table tfoot td { background: #f1f5f9; font-weight: 700; border-top: 2px solid #64748b; }
 }
-```
+
