@@ -3,246 +3,307 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SWS Stock &amp; Information Hub</title>
-  <link rel="stylesheet" href="css/styles.css?v=3" />
+  <title>SeceuroGlide Compact BOM Cost &amp; Pricing Matrix</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
 <body>
-  <header class="app-header">
-    <div class="header-left">
-      <h1>SWS Stock &amp; Information Hub</h1>
-      <p class="subtitle">Master Stock Data, Part Images &amp; Technical Drawings</p>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="brand-icon">SG</div>
+      <div>
+        <h1>SeceuroGlide Compact BOM Cost &amp; Pricing Matrix</h1>
+      </div>
     </div>
     <div class="header-actions">
-      <input type="file" id="excelInput" accept=".xlsx,.xls,.csv" hidden />
-      <button type="button" class="btn btn-primary" id="importExcelBtn">&#128194; Import Excel (.xlsx)</button>
-      <button type="button" class="btn btn-secondary" id="exportXlsxBtn">&#8681; Export XLSX</button>
-      <button type="button" class="btn btn-secondary" id="exportZipBtn">&#128230; Download ZIP Bundle</button>
-      <button type="button" class="btn btn-accent" id="openPublishModalBtn">&#9729; Publish Live (R2 / GitHub)</button>
+      <div class="file-badge" id="fileStatusBadge">
+        <span class="dot"></span>
+        <span id="fileStatusText">Built-in Compact BOM Loaded</span>
+      </div>
+      <input type="file" id="stockExcelInput" accept=".xlsx,.xls,.xlsm" style="display:none" />
+      <button type="button" class="btn btn-primary" id="importStockBtn" title="Upload an updated Warehouse_Stock Excel workbook (.xlsx)">&#128194; Import Stock (.xlsx)</button>
+      <div class="zoom-controls" title="Scale the matrix table in/out or fit to window">
+        <button type="button" class="btn btn-dark btn-zoom" id="zoomOutBtn" title="Zoom Out (-10%)">&minus;</button>
+        <button type="button" class="btn btn-dark btn-zoom-pct" id="zoomResetBtn" title="Reset Zoom to 100%">100%</button>
+        <button type="button" class="btn btn-dark btn-zoom" id="zoomInBtn" title="Zoom In (+10%)">+</button>
+        <button type="button" class="btn btn-dark" id="fitPageBtn">&#9974; Fit to Page</button>
+      </div>
+      <button class="btn btn-dark" id="exportGridBtn">&#8681; Export Grid CSV</button>
     </div>
   </header>
 
-  <section class="stats-bar">
-    <div class="stat-pill">
-      <span class="k">Source</span>
-      <strong id="statSource">No Excel Loaded</strong>
+  <div class="toolbar">
+    <div class="control-group">
+      <label>Display:</label>
+      <div class="segmented" id="priceViewToggle">
+        <button type="button" class="seg-btn active" data-view="bom">BOM Cost</button>
+        <button type="button" class="seg-btn" data-view="net">Net Cost</button>
+        <button type="button" class="seg-btn" data-view="retail">Retail Price</button>
+        <button type="button" class="seg-btn" data-view="mfg">Mfg Time</button>
+      </div>
     </div>
-    <button type="button" class="stat-pill stat-filter-btn active" data-stat-filter="all" title="Show all stock items">
-      <span class="k">Stock Items</span>
-      <strong id="statTotal">0</strong>
-    </button>
-    <button type="button" class="stat-pill good stat-filter-btn" data-stat-filter="with_img" title="Click to filter items with images">
-      <span class="k">With Images</span>
-      <strong id="statWithImg">0</strong>
-    </button>
-    <button type="button" class="stat-pill warn stat-filter-btn" data-stat-filter="missing_img" title="Click to filter items missing images">
-      <span class="k">Missing Images</span>
-      <strong id="statMissingImg">0</strong>
-    </button>
-    <button type="button" class="stat-pill stat-filter-btn" data-stat-filter="with_pdf" title="Click to filter items with PDF drawings">
-      <span class="k">With PDFs</span>
-      <strong id="statWithPdf">0</strong>
-    </button>
-    <button type="button" class="stat-pill info stat-filter-btn" data-stat-filter="pending" title="Click to filter pending image/PDF uploads">
-      <span class="k">Pending Publish</span>
-      <strong id="statPending">0</strong>
-    </button>
-  </section>
 
-  <section class="toolbar">
-    <div class="search-wrap">
-      <input type="search" id="searchInput" placeholder="Search stock code, description, supplier..." />
+    <div class="control-group">
+      <label for="marginPct">Margin %:</label>
+      <input type="number" id="marginPct" value="50" min="0" max="95" step="1" style="width:56px;" />
     </div>
-    <div class="filter-wrap">
-      <select id="filterSelect">
-        <option value="all">All Items</option>
-        <option value="with_img">With Image</option>
-        <option value="missing_img">Missing Image</option>
-        <option value="with_pdf">With PDF Drawing</option>
-        <option value="missing_pdf">Missing PDF Drawing</option>
-        <option value="pending">Pending Upload</option>
-        <option value="linear">Linear (kg/m)</option>
-        <option value="discrete">Discrete (kg/ea)</option>
-        <option value="changed">Changed vs Previous Import</option>
-        <option value="disallowed">Allow PO = False</option>
-      </select>
-      <select id="pageSizeSelect" title="Rows per page">
-        <option value="100" selected>100 / page</option>
-        <option value="250">250 / page</option>
-        <option value="all">Show All</option>
+
+    <div class="control-group">
+      <label for="discountPct">Cust. Disc %:</label>
+      <input type="number" id="discountPct" value="70" min="0" max="95" step="1" style="width:56px;" />
+    </div>
+
+    <div class="control-group" title="Hourly labour rate used to calculate Manufacturing Cost from Manufacturing Time">
+      <label for="mfgHourlyRate">Mfg &pound;/hr:</label>
+      <input type="number" id="mfgHourlyRate" value="14" min="0" max="500" step="0.5" style="width:58px;" />
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="control-group" title="Select 205mm Box / Fascia Configuration">
+      <label for="boxOption">Box:</label>
+      <select id="boxOption">
+        <option value="full" selected>Full Box (Top + Bottom)</option>
+        <option value="half">Half Box (90&deg; Top Only)</option>
+        <option value="none">No Box (Endplates Only)</option>
       </select>
     </div>
-  </section>
 
-  <main class="table-container" id="dropZone">
-    <div class="empty-state" id="emptyState">
-      <h2>No Stock Data Loaded Yet</h2>
-      <p>Click <strong>Import Excel (.xlsx)</strong> above or drag &amp; drop <code>Components with costs and Weights.xlsx</code> anywhere here.</p>
-    </div>
-    <table class="stock-table hidden" id="stockTable">
-      <thead>
-        <tr>
-          <th style="width:62px;">Image</th>
-          <th style="width:120px;">Code</th>
-          <th>Description</th>
-          <th style="width:105px;">Supplier</th>
-          <th style="width:115px;">Unit / Pack</th>
-          <th class="num" style="width:78px;">Len (m)</th>
-          <th class="num" style="width:88px;">Cost (&pound;)</th>
-          <th class="num" style="width:108px;">Weight</th>
-          <th style="width:118px;">Drawing PDF</th>
-          <th style="width:85px;">Status</th>
-          <th style="width:105px;">Action</th>
-        </tr>
-      </thead>
-      <tbody id="stockTbody"></tbody>
-    </table>
-    <div class="pagination-bar hidden" id="paginationBar">
-      <button type="button" class="btn btn-sm" id="prevPageBtn">&larr; Prev</button>
-      <span id="pageInfo">Page 1 of 1</span>
-      <button type="button" class="btn btn-sm" id="nextPageBtn">Next &rarr;</button>
-    </div>
-  </main>
+    <label class="checkbox-label" title="Include theoretical bar/slat offcut waste in BOM totals">
+      <input type="checkbox" id="includeWaste" checked />
+      Include Waste
+    </label>
 
-  <!-- Image Assignment & Resizer Modal -->
-  <div class="modal-backdrop hidden" id="imageModal">
-    <div class="modal-card">
-      <div class="modal-head">
-        <div>
-          <h2 id="imgModalTitle">Part Image</h2>
-          <p id="imgModalSub" class="muted"></p>
-        </div>
-        <button type="button" class="btn-close" id="closeImgModalBtn">&times;</button>
-      </div>
-      <div class="modal-body">
-        <div class="img-dropzone" id="imgDropzone" tabindex="0">
-          <input type="file" id="partImgInput" accept="image/*" hidden />
-          <p><strong>Click to choose an image</strong>, drag &amp; drop here, or press <strong>Ctrl+V</strong> to paste a screenshot.</p>
-          <p class="muted">Auto-resized to max 480&times;480 WebP in your browser for fast loading.</p>
-        </div>
-        <div class="img-preview-grid">
-          <div class="preview-box">
-            <div class="preview-label">Preview</div>
-            <div class="preview-stage" id="previewStage">
-              <span class="muted">No image assigned</span>
-            </div>
-          </div>
-          <div class="preview-meta">
-            <div><span>Filename:</span> <strong id="metaFile">-</strong></div>
-            <div><span>Dimensions:</span> <strong id="metaDims">-</strong></div>
-            <div><span>Compressed Size:</span> <strong id="metaBytes">-</strong></div>
-            <div><span>Version:</span> <strong id="metaVersion">-</strong></div>
-            <div class="quality-ctrl">
-              <label for="webpQualityInput">WebP Quality (<span id="webpQualityLabel">85%</span>)</label>
-              <input type="range" id="webpQualityInput" min="50" max="95" step="5" value="85" />
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="modal-foot">
-        <button type="button" class="btn btn-danger" id="removeImgBtn">Remove Image</button>
-        <div class="spacer"></div>
-        <button type="button" class="btn btn-secondary" id="cancelImgBtn">Cancel</button>
-        <button type="button" class="btn btn-primary" id="saveImgBtn" disabled>Save Image</button>
-      </div>
+    <div class="divider"></div>
+
+    <div class="control-group" title="Choose CD300 Slat Pricing by Collated Colour Group or Individual Colour from Warehouse_Stock">
+      <label for="slatColourSelect">Slat Colour:</label>
+      <select id="slatColourSelect" style="max-width:255px;">
+        <option value="default">Default — White 9016 (SL300WH • £1.26/m)</option>
+      </select>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="control-group">
+      <label for="partBuildMode">Part Build:</label>
+      <select id="partBuildMode">
+        <option value="none" selected>Full Door</option>
+        <option value="curtain_only">Curtain Only</option>
+        <option value="axle_only">Axle Assembly Only</option>
+      </select>
+    </div>
+
+    <div class="divider"></div>
+
+    <label class="checkbox-label">
+      <input type="checkbox" id="customSizeToggle" />
+      Custom Size
+    </label>
+    <div class="custom-size-box hidden" id="customSizeBox">
+      <label for="customW" style="font-size:11px;font-weight:600;" title="Over Guide Width (Back of Guides)">OW:</label>
+      <input type="number" id="customW" value="2500" min="1050" max="3000" step="10" style="width:68px;" />
+      <label for="customH" style="font-size:11px;font-weight:600;" title="Guide Height">Guide H:</label>
+      <input type="number" id="customH" value="2150" min="1700" max="2150" step="10" style="width:68px;" />
+      <button type="button" class="btn btn-primary" id="calcCustomBtn" style="padding:3px 9px;">View BOM</button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="matrixPanel">Matrix</button>
+      <button class="tab-btn" data-tab="lookupPanel">Lookup Tables &amp; Pricing</button>
+      <button class="tab-btn" data-tab="formulasPanel">BOM &amp; Mfg Formulas</button>
+      <button class="tab-btn" data-tab="imagesPanel">Part Images</button>
     </div>
   </div>
 
-  <!-- PDF Drawing Upload / Viewer Modal -->
-  <div class="modal-backdrop hidden" id="pdfModal">
-    <div class="modal-card">
-      <div class="modal-head">
-        <div>
-          <h2 id="pdfModalTitle">Drawing PDF</h2>
-          <p id="pdfModalSub" class="muted"></p>
-        </div>
-        <button type="button" class="btn-close" id="closePdfModalBtn">&times;</button>
-      </div>
-      <div class="modal-body">
-        <div class="img-dropzone" id="pdfDropzone" tabindex="0">
-          <input type="file" id="partPdfInput" accept="application/pdf,.pdf" hidden />
-          <p><strong>Click to choose a PDF drawing</strong>, or drag &amp; drop a <code>.pdf</code> file here.</p>
-          <p class="muted">Uploaded directly to Cloudflare R2 so anyone can open the drawing from this hub.</p>
-        </div>
-        <div class="pdf-meta-card">
-          <div><span>Stored File:</span> <strong id="pdfFileMeta">-</strong></div>
-          <div><span>Original Name:</span> <strong id="pdfOrigNameMeta">-</strong></div>
-          <div><span>File Size:</span> <strong id="pdfSizeMeta">-</strong></div>
-          <div><span>Version:</span> <strong id="pdfVerMeta">-</strong></div>
-        </div>
-      </div>
-      <div class="modal-foot">
-        <button type="button" class="btn btn-danger" id="removePdfBtn">Remove PDF</button>
-        <button type="button" class="btn btn-secondary" id="openExistingPdfBtn">&#128196; Open Current PDF</button>
-        <div class="spacer"></div>
-        <button type="button" class="btn btn-secondary" id="cancelPdfBtn">Cancel</button>
-        <button type="button" class="btn btn-primary" id="savePdfBtn" disabled>Save PDF</button>
+  <div class="workspace">
+    <div class="view-panel active" id="matrixPanel">
+      <div class="matrix-wrapper" id="matrixWrapper">
+        <table class="matrix" id="matrixTable"></table>
       </div>
     </div>
-  </div>
 
-  <!-- Live Publish & API Settings Modal -->
-  <div class="modal-backdrop hidden" id="publishModal">
-    <div class="modal-card">
-      <div class="modal-head">
-        <div>
-          <h2>Publish Live (Cloudflare R2 &amp; GitHub API)</h2>
-          <p class="muted">Configure your Cloudflare Worker endpoint to push updates directly from this page.</p>
-        </div>
-        <button type="button" class="btn-close" id="closePublishModalBtn">&times;</button>
-      </div>
-      <div class="modal-body">
-        <div class="form-group">
-          <label for="workerUrlInput">Cloudflare Worker Publish URL</label>
-          <input type="url" id="workerUrlInput" placeholder="https://sws-stock-tool.rob-hyrons.workers.dev" />
-        </div>
-        <div class="form-group">
-          <label for="adminTokenInput">Admin Passkey (stored only in this browser)</label>
-          <input type="password" id="adminTokenInput" autocomplete="new-password" placeholder="Enter your Worker admin passkey" />
-        </div>
-        <div class="form-group">
-          <label for="imageBaseUrlInput">Public R2 Image Base URL (embedded in part-images.json)</label>
-          <input type="url" id="imageBaseUrlInput" placeholder="https://sws-stock-tool.rob-hyrons.workers.dev/images/" />
-        </div>
-
-        <details class="migrate-box" id="migrateBox">
-          <summary>Migrate Local Images (from another BOM folder)</summary>
-          <div class="migrate-grid">
-            <label class="checkbox-inline">
-              <input type="checkbox" id="migrateSkipExisting" checked />
-              Skip codes that already have an image in SWS Stock Hub
-            </label>
-            <div class="migrate-row">
-              <input type="file" id="migrateJsonInput" accept=".json" hidden />
-              <button type="button" class="btn btn-sm btn-secondary" id="pickMigrateJsonBtn">1. Choose part-images.json</button>
-              <span class="muted" id="migrateJsonStatus">No JSON selected</span>
-            </div>
-            <div class="migrate-row">
-              <input type="file" id="migrateFolderInput" webkitdirectory multiple hidden />
-              <button type="button" class="btn btn-sm btn-secondary" id="pickMigrateFolderBtn">2. Choose images/parts folder</button>
-              <span class="muted" id="migrateFolderStatus">No folder selected</span>
-            </div>
-            <div>
-              <button type="button" class="btn btn-sm btn-primary" id="runLocalMigrateBtn" disabled>Import Matched Images</button>
-            </div>
+    <div class="view-panel" id="lookupPanel">
+      <div class="inspector">
+        <div class="lookup-topbar">
+          <div class="info">
+            <strong>Editable SeceuroGlide Compact Component Pricing &amp; Warehouse Stock Sync</strong>
+            Import your <code>Warehouse_Stock</code> Excel file (or place it in the repository at <code>data/Warehouse_Stock.xlsx</code>) to auto-update stock costs and collate active <strong>CD300</strong> slat colours into pricing groups. Rows with Column H = <code>FALSE</code> or Column C (<code>In Stock</code>) &le; <code>0</code> are excluded from the colour range.
           </div>
-        </details>
+          <div class="actions">
+            <span class="unsaved-pill" id="unsavedPill">Unsaved price changes</span>
+            <button class="btn" id="resetPricesBtn">&#8634; Reset Default Prices</button>
+            <button class="btn btn-green" id="saveBrowserBtn" title="Save edited prices to browser localStorage">&#128190; Save in Browser</button>
+          </div>
+        </div>
 
-        <div class="publish-summary" id="publishSummary"></div>
-        <pre class="publish-log hidden" id="publishLog"></pre>
+        <div class="card">
+          <h3>CD300 Collated Colour Groups <span class="sub">Automatically grouped by cost per metre from active <code>Warehouse_Stock</code> CD300 slats</span></h3>
+          <table class="data-table" id="cd300GroupsTable"></table>
+        </div>
+
+        <div class="card">
+          <h3>CD300 Curtain Slat Colours (<code>Warehouse_Stock</code>) <span class="sub">Active rows (Col H = TRUE &amp; In Stock &gt; 0) &bull; Price/m = Cost Each &divide; Stock Length</span></h3>
+          <table class="data-table" id="cd300SlatsTable"></table>
+        </div>
+
+        <div class="card">
+          <h3>BOM Stock Code Cost Check <span class="sub">Comparison between default BOM unit prices and loaded <code>Warehouse_Stock</code> costs</span></h3>
+          <table class="data-table" id="stockSyncTable"></table>
+        </div>
+
+        <div class="card">
+          <h3>SeceuroGlide Compact BOM Components &amp; Offcut Rates <span class="sub">Untick to disable &bull; Edit Code, Description, Unit Price (&pound;) &amp; Waste Rate (&pound;/m)</span></h3>
+          <table class="data-table" id="componentInspectTable"></table>
+        </div>
       </div>
-      <div class="modal-foot">
-        <button type="button" class="btn btn-danger" id="clearLocalBtn" title="Clear browser IndexedDB draft">Clear Browser Draft</button>
-        <div class="spacer"></div>
-        <button type="button" class="btn btn-secondary" id="saveSettingsBtn">Save Settings</button>
-        <button type="button" class="btn btn-accent" id="publishNowBtn">&#9729; Publish Live Now</button>
+    </div>
+
+    <div class="view-panel" id="formulasPanel">
+      <div class="inspector">
+        <div class="card">
+          <h3>SeceuroGlide Compact Dimensional &amp; Quantity Formulas <span class="sub">Based on Over Guide Width (1050&ndash;3000 mm) &amp; Guide Height (1700&ndash;2150 mm)</span></h3>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Item / Dimension</th>
+                <th>Rule Tag</th>
+                <th>Formula</th>
+                <th>Example (3000 &times; 1700)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>Drive Through Width (Clear Opening W)</td><td><span class="pill pill-w">W</span></td><td><span class="formula-box">OW - 120</span> (2 &times; 60mm UPH140 guides)</td><td>2880 mm</td></tr>
+              <tr><td>Drive Through Height (Clear Opening H)</td><td><span class="pill pill-h">H</span></td><td><span class="formula-box">Guide_H - 90</span> (90mm bottom slat hang-down)</td><td>1610 mm</td></tr>
+              <tr><td>Overall Height (Top of 205mm Box)</td><td><span class="pill pill-h">H</span></td><td><span class="formula-box">Guide_H + 205</span></td><td>1905 mm</td></tr>
+              <tr><td>Guide Length (<code>GU404A0</code>, <code>GU033B0</code>, <code>GU501PC</code>)</td><td><span class="pill pill-h">H</span></td><td><span class="formula-box">Guide_H</span></td><td>1700 mm</td></tr>
+              <tr><td>Box Top &amp; Bottom (<code>BX050TW</code>, <code>BX050BW</code>)</td><td><span class="pill pill-w">W</span></td><td><span class="formula-box">OW - 6</span></td><td>2994 mm</td></tr>
+              <tr><td>Axle Cut Length (<code>AX658R0</code>)</td><td><span class="pill pill-w">W</span></td><td><span class="formula-box">OW - 65</span></td><td>2935 mm</td></tr>
+              <tr><td>Curtain, Bottom Slat &amp; Safety Edge (<code>SL300*</code>, <code>BS110E1</code>, <code>BS771B1</code>)</td><td><span class="pill pill-w">W</span></td><td><span class="formula-box">OW - 75</span></td><td>2925 mm</td></tr>
+              <tr><td>Visible Lath Count (in opening)</td><td><span class="pill pill-h">H</span></td><td><span class="formula-box">floor(Clear_H / 55)</span></td><td>29 visible</td></tr>
+              <tr><td>Curtain Slat Qty (<code>SL300*</code>, 55mm CD300)</td><td><span class="pill pill-l">W/H</span></td><td><span class="formula-box">ceil((Guide_H - 25) / 55)</span></td><td>31 slats</td></tr>
+              <tr><td>Endlocks (<code>EL301I0</code>)</td><td><span class="pill pill-h">H</span></td><td><span class="formula-box">floor(Slats / 2) * 2</span></td><td>30</td></tr>
+              <tr><td>Slat Staples (<code>SL404A0</code>)</td><td><span class="pill pill-h">H</span></td><td><span class="formula-box">(Slats + 1) * 3</span></td><td>96</td></tr>
+              <tr><td>Locking Straps (<code>AX070L0</code>) &amp; Collars (<code>AX070C0</code>)</td><td><span class="pill pill-w">W</span></td><td><span class="formula-box">max(2, ceil(CurtainW / 700))</span> &amp; <span class="formula-box">2 * Straps</span></td><td>5 straps / 10 collars</td></tr>
+              <tr><td>Axle Octagonal Collars (<code>AX600C0</code>)</td><td><span class="pill pill-w">W</span></td><td><span class="formula-box">max(2, ceil(AxleLen / 1000))</span></td><td>3</td></tr>
+              <tr><td>Guide Cover Caps (<code>GU01001</code>)</td><td><span class="pill pill-h">H</span></td><td><span class="formula-box">ceil((2 * Guide_H) / 400)</span></td><td>9</td></tr>
+              <tr><td>Curtain Slat Offcut Waste (<code>SL300*</code>)</td><td><span class="pill pill-waste">Waste</span></td><td><span class="formula-box">Slats * max(0, HalfBar - CurtainW) / 1000 * WasteRate</span></td><td>17,825 mm</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3>Manufacturing Time &amp; Cost Formulas <span class="sub">Cost = (Time_min / 60) &times; Hourly Rate</span></h3>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Process</th>
+                <th>Logic / Formula</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>Pre-picking</td><td><span class="formula-box">15 min</span></td></tr>
+              <tr><td>Slat Cutting</td><td><span class="formula-box">(Slats * OW_m) * 0.20</span></td></tr>
+              <tr><td>Curtain Assembly</td><td><span class="formula-box">(Slats * 1.10) + 30</span></td></tr>
+              <tr><td>Bottom Slat &amp; Safety Edge Assembly</td><td><span class="formula-box">18 min</span></td></tr>
+              <tr><td>Axle &amp; Motor Assembly</td><td><span class="formula-box">(OW_m * 4.0) + 25</span></td></tr>
+              <tr><td>Box &amp; Guide Preparation</td><td><span class="formula-box">(Guide_m * 6) + 25</span></td></tr>
+              <tr><td>Packing &amp; Dispatch</td><td><span class="formula-box">35 min</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="view-panel" id="imagesPanel">
+      <div class="inspector" id="imagesInspector"></div>
+    </div>
+
+    <aside class="drawer hidden" id="bomDrawer">
+      <div class="drawer-header">
+        <div>
+          <h2 id="drawerTitle">BOM Breakdown</h2>
+          <div class="subtitle" id="drawerSubtitle"></div>
+        </div>
+        <button class="btn" id="closeDrawerBtn">&times; Close</button>
+      </div>
+      <div class="drawer-body" id="drawerBody"></div>
+      <div class="drawer-footer">
+        <span id="drawerFooterNote" style="font-size:11px;color:var(--text-muted)"></span>
+        <div class="drawer-footer-btns">
+          <button type="button" class="btn btn-teal" id="openDrawingSummaryBtn">&#128208; Drawing &amp; Summary</button>
+          <button type="button" class="btn btn-teal" id="openBomImageLayoutBtn">&#128444; BOM Image Layout</button>
+          <button class="btn btn-primary" id="exportSingleBomBtn">&#8681; Export This BOM (CSV)</button>
+          <button type="button" class="btn btn-dark" id="printBomPdfBtn" title="Print or Save Selected BOM with Drawing &amp; Summary as PDF">&#128424; Print / PDF</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- Drawing & Configuration Summary Modal -->
+<div class="modal-backdrop" id="drawingModal">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 id="drawingModalTitle">SeceuroGlide Compact — Drawing &amp; Configuration Summary</h3>
+      <button type="button" class="btn btn-dark" id="closeDrawingModalBtn">&times; Close</button>
+    </div>
+    <div class="modal-body" id="drawingModalBody"></div>
+    <div class="modal-footer">
+      <span id="drawingModalFooterNote" style="font-size:11.5px;color:var(--text-muted)">Plan View &amp; Side View (Looking at opening) &bull; UPH140 Guides (60 &times; 28.5 mm) &bull; 205 mm Box &bull; All dimensions in mm</span>
+      <button type="button" class="btn btn-primary" id="downloadSvgBtn">&#8681; Download SVG</button>
+    </div>
+  </div>
+</div>
+
+<!-- BOM Image Layout Modal -->
+<div class="modal-backdrop" id="bomLayoutModal">
+  <div class="modal-card bom-layout-modal-card">
+    <div class="modal-header">
+      <h3 id="bomLayoutModalTitle">SeceuroGlide Compact — BOM Image Layout</h3>
+      <button type="button" class="btn btn-dark" id="closeBomLayoutModalBtn">&times; Close</button>
+    </div>
+    <div class="modal-body" id="bomLayoutModalBody"></div>
+    <div class="modal-footer">
+      <span id="bomLayoutModalFooterNote" style="font-size:11.5px;color:var(--text-muted)">Click any part tile to view its full-size image &amp; stock details</span>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <label class="checkbox-label" style="font-size:11.5px;">
+          <input type="checkbox" id="bomLayoutImagesOnlyToggle" />
+          Only show items with images
+        </label>
+        <button type="button" class="btn btn-dark" id="printBomLayoutBtn">&#128424; Print / PDF Layout</button>
       </div>
     </div>
   </div>
+</div>
 
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.2/dist/jszip.min.js"></script>
-  <script src="js/excel-to-json.js?v=1"></script>
-  <script src="js/storage.js?v=4"></script>
-  <script src="js/app.js?v=4"></script>
+<!-- Part Image Preview Modal -->
+<div class="modal-backdrop" id="partImageModal">
+  <div class="modal-card part-modal-card">
+    <div class="modal-header">
+      <h3 id="partImageModalTitle">Part Image</h3>
+      <button type="button" class="btn btn-dark" id="closePartImageModalBtn">&times; Close</button>
+    </div>
+    <div class="modal-body" id="partImageModalBody"></div>
+    <div class="modal-footer">
+      <span id="partImageModalFooterNote" style="font-size:11.5px;color:var(--text-muted)"></span>
+      <button type="button" class="btn btn-teal" id="assignPartImageFromModalBtn">&#128247; Link / Change Image in Part Images</button>
+    </div>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+<div class="drop-overlay" id="dropOverlay">Drop Warehouse_Stock (.xlsx / .xls) workbook to update stock costs &amp; CD300 colours</div>
+<div id="printSheet" class="print-sheet" aria-hidden="true"></div>
+
+<script src="js/utils.js"></script>
+<script src="js/data-defaults.js"></script>
+<script src="js/excel-io.js"></script>
+<script src="js/bom-engine.js"></script>
+<script src="js/drawing-view.js"></script>
+<script src="js/part-images.js"></script>
+<script src="js/bom-image-layout.js"></script>
+<script src="js/ui.js"></script>
 </body>
 </html>
