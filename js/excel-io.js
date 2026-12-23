@@ -6,6 +6,8 @@
   const norm = Compact.norm;
   const num = Compact.num;
 
+  const STOCK_HUB_JSON_URL = "https://sws-stock-tool.rob-hyrons.workers.dev/stock-data.json";
+
   function parseAllowSales(val) {
     if (val === undefined || val === null || val === "") return true;
     if (typeof val === "boolean") return val;
@@ -27,7 +29,12 @@
 
   function extractPackCount(stockType) {
     const s = String(stockType || "");
-    const m = s.match(/(\d[\d,]*)\s*per\s*pack/i);
+    let m = s.match(/(\d[\d,]*)\s*(?:per\s*pack|pack|pk)\b/i);
+    if (m) {
+      const v = parseFloat(m[1].replace(/,/g, ""));
+      if (v > 0) return v;
+    }
+    m = s.match(/\bpack\s*(?:of\s*)?(\d[\d,]*)/i);
     if (m) {
       const v = parseFloat(m[1].replace(/,/g, ""));
       if (v > 0) return v;
@@ -35,8 +42,10 @@
     return 0;
   }
 
-  function isPerMetreStockType(stockType) {
-    return /per\s*(?:component\s*)?met(?:re|er)/i.test(String(stockType || ""));
+  function isPerMetreText(stockType) {
+    const s = String(stockType || "").trim();
+    if (!s) return false;
+    return /per\s*(?:component\s*)?met(?:re|er)|met(?:re|er)s?|\bmtr\b|^m$/i.test(s);
   }
 
   function cleanCd300ColourName(desc, stockLenM) {
@@ -117,68 +126,47 @@
     });
   }
 
-  function findStockSheet(wb) {
+  function findStockSheetInfo(wb) {
     const names = wb.SheetNames || [];
-    const preferred = names.find(n => norm(n) === "warehouse_stock" || norm(n) === "warehouse stock");
-    if (preferred) return wb.Sheets[preferred];
-
-    for (const n of names) {
-      const ws = wb.Sheets[n];
+    const checkSheet = (ws) => {
       const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
-      if (rows.length && rows[0].some(c => norm(c).includes("stock reference"))) {
-        return ws;
+      const scanLimit = Math.min(5, rows.length);
+      for (let r = 0; r < scanLimit; r++) {
+        const hdr = (rows[r] || []).map(c => norm(c));
+        if (hdr.some(c => c === "cn_ref" || c.includes("cn_ref"))) {
+          return { rows, headerRowIdx: r, format: "components" };
+        }
+        if (hdr.some(c => c.includes("stock reference"))) {
+          return { rows, headerRowIdx: r, format: "legacy" };
+        }
       }
-    }
-    return names.length ? wb.Sheets[names[0]] : null;
-  }
-
-  Compact.parseStockWorkbook = function (wb, sourceName) {
-    const ws = findStockSheet(wb);
-    if (!ws) {
-      alert("Could not find a Warehouse_Stock worksheet in this Excel file.");
-      return false;
-    }
-
-    const rawRows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
-    if (rawRows.length < 2) {
-      alert("The Warehouse_Stock sheet appears to be empty.");
-      return false;
-    }
-
-    const hdr = rawRows[0].map(h => norm(h));
-    const findCol = (needle, fallbackIdx) => {
-      const idx = hdr.findIndex(h => h.includes(needle));
-      return idx >= 0 ? idx : fallbackIdx;
+      return null;
     };
 
-    const colRef = findCol("stock reference", 0);
-    const colDesc = findCol("description", 1);
-    const colInStock = findCol("in stock", 2);
-    const colType = findCol("stock type", 3);
-    const colCost = findCol("cost each", 4);
-    const colAllowSales = findCol("allow sales", 7);
+    const preferred = names.find(n => {
+      const nl = norm(n);
+      return nl === "warehouse_stock" || nl === "warehouse stock" || nl.includes("component");
+    });
+    if (preferred) {
+      const hit = checkSheet(wb.Sheets[preferred]);
+      if (hit) return hit;
+    }
 
-    const stockMap = new Map();
-    const stockList = [];
+    for (const n of names) {
+      const hit = checkSheet(wb.Sheets[n]);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function applyStockEntries(stockList, stockMap, sourceName) {
     const cd300Raw = [];
     const cd300Excluded = [];
 
-    for (let r = 1; r < rawRows.length; r++) {
-      const row = rawRows[r];
-      const code = String(row[colRef] ?? "").trim();
-      const desc = String(row[colDesc] ?? "").trim();
-      if (!code && !desc) continue;
-
-      const inStock = num(row[colInStock]);
-      const stockType = String(row[colType] ?? "").trim();
-      const costEach = num(row[colCost]);
-      const allowSales = parseAllowSales(row[colAllowSales]);
-
-      const entry = { code, desc, inStock, stockType, costEach, allowSales, rowNum: r + 1 };
-      if (code) {
-        stockMap.set(code.toUpperCase(), entry);
-        stockList.push(entry);
-      }
+    for (let i = 0; i < stockList.length; i++) {
+      const entry = stockList[i];
+      const code = entry.code;
+      const desc = entry.desc;
 
       // Detect CD300 curtain slats from Description
       if (/\bcd\s*300\b/i.test(desc)) {
@@ -186,17 +174,28 @@
           || /^(?:EL|MK|WI|GU|BX|AX|BS|EC|MT)/i.test(code);
 
         if (!isNonSlat) {
-          if (!allowSales || inStock <= 0) {
+          const isLegacy = entry.format === "legacy";
+          const outOfStock = isLegacy && entry.inStock !== undefined && entry.inStock <= 0;
+          const disallowed = isLegacy ? !entry.allowSales : !entry.allowPo;
+
+          if (disallowed || outOfStock) {
             const reasons = [];
-            if (!allowSales) reasons.push("Col H = FALSE");
-            if (inStock <= 0) reasons.push("In Stock = 0");
+            if (disallowed) reasons.push(isLegacy ? "Col H = FALSE" : "Allow PO = FALSE");
+            if (outOfStock) reasons.push("In Stock = 0");
             entry.excludeReason = reasons.join(" & ");
             cd300Excluded.push(entry);
-          } else if (costEach > 0) {
-            const perMetre = isPerMetreStockType(stockType);
+          } else if (entry.costEach > 0) {
+            const perMetre = isPerMetreText(entry.cfDesc || entry.stockType) && !(entry.lengthM > 1);
             const parsedLenM = extractStockLengthM(desc);
-            const stockLenM = parsedLenM > 0 ? parsedLenM : 7;
-            const pricePerM = perMetre ? costEach : (costEach / stockLenM);
+            const colLenM = entry.lengthM > 0 ? entry.lengthM : 0;
+
+            let pricePerM = entry.costEach;
+            if (!perMetre) {
+              if (colLenM > 0) pricePerM = entry.costEach / colLenM;
+              else if (parsedLenM > 0) pricePerM = entry.costEach / parsedLenM;
+            }
+
+            const stockLenM = colLenM > 1 ? colLenM : (parsedLenM > 0 ? parsedLenM : 7);
             const stockStepMm = Math.round((stockLenM * 1000) / 2);
             const cleaned = cleanCd300ColourName(desc, stockLenM);
 
@@ -206,10 +205,10 @@
               colourName: cleaned.label,
               stockLenM,
               stockStepMm,
-              costEach,
+              costEach: entry.costEach,
               pricePerM,
-              stockType,
-              inStock
+              stockType: entry.cfDesc || entry.stockType || "",
+              inStock: entry.inStock
             });
           }
         }
@@ -226,7 +225,7 @@
 
     const cd300Groups = collateCd300Groups(cd300Raw);
 
-    // Update matching BOM items against Warehouse_Stock
+    // Update matching BOM items against Stock
     const defaults = Compact.createDefaultData().items;
     const syncReport = [];
 
@@ -250,7 +249,7 @@
         return;
       }
 
-      if (!stockRow.allowSales) {
+      if (stockRow.format === "legacy" && !stockRow.allowSales) {
         syncReport.push({
           code: item.code,
           desc: item.desc,
@@ -264,22 +263,20 @@
       }
 
       let convertedCost = stockRow.costEach;
-      let convNote = `${stockRow.stockType || "EACH"} (£${stockRow.costEach.toFixed(2)})`;
+      let convNote = `${stockRow.cfDesc || stockRow.stockType || "EACH"} (£${stockRow.costEach.toFixed(2)})`;
 
-      const packQty = extractPackCount(stockRow.stockType);
+      const packQty = stockRow.packQty || extractPackCount(stockRow.cfName) || extractPackCount(stockRow.stockType);
       if (packQty > 0) {
         convertedCost = stockRow.costEach / packQty;
         convNote = `£${stockRow.costEach.toFixed(2)} ÷ ${packQty}/pack`;
       } else if (item.unit === "£ / m") {
-        if (isPerMetreStockType(stockRow.stockType)) {
+        const lenM = (stockRow.lengthM > 0 ? stockRow.lengthM : 0) || extractStockLengthM(stockRow.desc);
+        if (lenM > 0 && !(isPerMetreText(stockRow.cfDesc || stockRow.stockType) && lenM <= 1)) {
+          convertedCost = stockRow.costEach / lenM;
+          convNote = `£${stockRow.costEach.toFixed(2)} ÷ ${lenM}m`;
+        } else if (isPerMetreText(stockRow.cfDesc || stockRow.stockType) || isPerMetreText(stockRow.cfName)) {
           convertedCost = stockRow.costEach;
           convNote = `Per metre (£${stockRow.costEach.toFixed(2)}/m)`;
-        } else {
-          const lenM = extractStockLengthM(stockRow.desc);
-          if (lenM > 0) {
-            convertedCost = stockRow.costEach / lenM;
-            convNote = `£${stockRow.costEach.toFixed(2)} ÷ ${lenM}m`;
-          }
         }
       }
 
@@ -289,7 +286,7 @@
         item.cost = roundedNew;
         if (item.id === "SL300WH") {
           item.wasteRate = roundedNew;
-          const slLenM = extractStockLengthM(stockRow.desc);
+          const slLenM = (stockRow.lengthM > 1 ? stockRow.lengthM : 0) || extractStockLengthM(stockRow.desc);
           if (slLenM > 0) item.stockStepMm = Math.round((slLenM * 1000) / 2);
         }
       }
@@ -325,6 +322,166 @@
     }
 
     return true;
+  }
+
+  Compact.parseStockJson = function (json, sourceName) {
+    if (!json || !Array.isArray(json.items) || !json.items.length) return false;
+    const format = json.format === "legacy" ? "legacy" : "components";
+    const stockMap = new Map();
+    const stockList = [];
+
+    for (let i = 0; i < json.items.length; i++) {
+      const it = json.items[i];
+      const code = String(it.code || "").trim().toUpperCase();
+      if (!code) continue;
+
+      const cfName = String(it.cfName || "").trim();
+      const cfDesc = String(it.cfDesc || "").trim();
+      const entry = {
+        format,
+        code,
+        desc: String(it.desc || "").trim(),
+        lengthM: num(it.lengthM),
+        cfName,
+        cfDesc,
+        stockType: cfDesc || cfName,
+        costEach: num(it.costGBP),
+        packQty: num(it.packQty),
+        unitWeight: Math.max(0, num(it.unitWeightKg)),
+        weightPerMetre: !!it.weightPerMetre,
+        allowSales: format === "legacy" ? (it.allowPo !== false) : true,
+        allowPo: it.allowPo !== false,
+        inStock: it.inStock !== undefined ? num(it.inStock) : undefined
+      };
+      stockMap.set(code, entry);
+      stockList.push(entry);
+    }
+
+    return applyStockEntries(stockList, stockMap, sourceName || "SWS Stock Hub");
+  };
+
+  Compact.parseStockWorkbook = function (wb, sourceName) {
+    const info = findStockSheetInfo(wb);
+    if (!info) {
+      alert("Could not find a valid Components / Warehouse_Stock worksheet in this Excel file.");
+      return false;
+    }
+
+    const rawRows = info.rows;
+    const headerRowIdx = info.headerRowIdx;
+    if (rawRows.length <= headerRowIdx + 1) {
+      alert("The stock worksheet appears to be empty.");
+      return false;
+    }
+
+    const hdr = rawRows[headerRowIdx].map(h => norm(h));
+    const findCol = (needles, fallbackIdx) => {
+      const list = Array.isArray(needles) ? needles : [needles];
+      for (const n of list) {
+        const idx = hdr.findIndex(h => h === n || h.includes(n));
+        if (idx >= 0) return idx;
+      }
+      return fallbackIdx;
+    };
+
+    const stockMap = new Map();
+    const stockList = [];
+
+    if (info.format === "components") {
+      const colRef = findCol("cn_ref", 0);
+      const colDesc = findCol("cn_desc", 1);
+      const colLength = findCol("length", 3);
+      const colCfName = findCol("cf_name", 4);
+      const colCfDesc = findCol("cf_desc", 5);
+      const colCost = findCol("cn_cost", 6);
+      const colUnitW = findCol(["cn_unitw", "cn_unit_w"], 7);
+      const colAllowPo = findCol("cn_allowpo", 8);
+
+      for (let r = headerRowIdx + 1; r < rawRows.length; r++) {
+        const row = rawRows[r];
+        const code = String(row[colRef] ?? "").trim();
+        const desc = String(row[colDesc] ?? "").trim();
+        if (!code && !desc) continue;
+
+        const lengthM = num(row[colLength]);
+        const cfName = String(row[colCfName] ?? "").trim();
+        const cfDesc = String(row[colCfDesc] ?? "").trim();
+        const rawCost = num(row[colCost]);
+        const costEach = rawCost / 100; // Pence ÷ 100 -> £
+        const rawUnitW = Math.max(0, num(row[colUnitW]));
+        const isPerMetre = isPerMetreText(cfDesc);
+        const isLengthType = /\blength\b/i.test(cfDesc);
+        const weightPerMetre = isPerMetre || (isLengthType && lengthM >= 1) || lengthM > 1;
+        const unitWeight = (weightPerMetre && !isPerMetre && lengthM > 0)
+          ? (rawUnitW / lengthM)
+          : rawUnitW;
+        const allowPo = parseAllowSales(row[colAllowPo]);
+
+        const entry = {
+          format: "components",
+          code,
+          desc,
+          lengthM,
+          cfName,
+          cfDesc,
+          stockType: cfDesc || cfName,
+          costEach,
+          packQty: extractPackCount(cfName) || extractPackCount(cfDesc),
+          unitWeight,
+          weightPerMetre,
+          allowSales: true,
+          allowPo,
+          rowNum: r + 1
+        };
+        if (code) {
+          stockMap.set(code.toUpperCase(), entry);
+          stockList.push(entry);
+        }
+      }
+    } else {
+      const colRef = findCol("stock reference", 0);
+      const colDesc = findCol("description", 1);
+      const colInStock = findCol("in stock", 2);
+      const colType = findCol("stock type", 3);
+      const colCost = findCol("cost each", 4);
+      const colAllowSales = findCol("allow sales", 7);
+
+      for (let r = headerRowIdx + 1; r < rawRows.length; r++) {
+        const row = rawRows[r];
+        const code = String(row[colRef] ?? "").trim();
+        const desc = String(row[colDesc] ?? "").trim();
+        if (!code && !desc) continue;
+
+        const inStock = num(row[colInStock]);
+        const stockType = String(row[colType] ?? "").trim();
+        const costEach = num(row[colCost]);
+        const allowSales = parseAllowSales(row[colAllowSales]);
+
+        const entry = {
+          format: "legacy",
+          code,
+          desc,
+          inStock,
+          stockType,
+          lengthM: extractStockLengthM(desc),
+          cfName: stockType,
+          cfDesc: stockType,
+          costEach,
+          packQty: extractPackCount(stockType),
+          unitWeight: 0,
+          weightPerMetre: isPerMetreText(stockType),
+          allowSales,
+          allowPo: allowSales,
+          rowNum: r + 1
+        };
+        if (code) {
+          stockMap.set(code.toUpperCase(), entry);
+          stockList.push(entry);
+        }
+      }
+    }
+
+    return applyStockEntries(stockList, stockMap, sourceName);
   };
 
   Compact.parseStockFile = function (file, onDone) {
@@ -346,8 +503,22 @@
   };
 
   Compact.tryAutoLoadStockWorkbook = async function () {
+    // 1. Primary: Live JSON feed from SWS Stock Hub
+    try {
+      const resp = await fetch(STOCK_HUB_JSON_URL, { cache: "no-store" });
+      if (resp.ok) {
+        const json = await resp.json();
+        if (Compact.parseStockJson(json, "SWS Stock Hub")) {
+          return "SWS Stock Hub";
+        }
+      }
+    } catch (e) {
+      // Network/offline error; try local fallback below
+    }
+
+    // 2. Fallback: Local Excel files if present offline
     if (typeof XLSX === "undefined") return null;
-    for (const path of C.AUTO_STOCK_PATHS) {
+    for (const path of (C.AUTO_STOCK_PATHS || [])) {
       try {
         const resp = await fetch(path, { cache: "no-store" });
         if (!resp.ok) continue;

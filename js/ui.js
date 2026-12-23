@@ -6,6 +6,8 @@
   const fmtGBP = Compact.fmtGBP;
   const escapeHtml = Compact.escapeHtml;
 
+  const STOCK_HUB_URL = "https://sws-stock-tool.rob-hyrons.workers.dev/";
+
   function markPricesDirty(dirty) {
     if (dirty === undefined) dirty = true;
     Compact.state.hasUnsavedPrices = dirty;
@@ -42,7 +44,7 @@
     if (hasImg) {
       return `<button type="button" class="stock-code-btn has-img" data-part-code="${escapeHtml(clean)}" title="Click to view part image &amp; details"><span class="cam-ico">&#128247;</span>${escapeHtml(clean)}</button>`;
     }
-    return `<button type="button" class="stock-code-btn" data-part-code="${escapeHtml(clean)}" title="Click to view part details or assign an image">${escapeHtml(clean)}</button>`;
+    return `<button type="button" class="stock-code-btn" data-part-code="${escapeHtml(clean)}" title="Click to view part details">${escapeHtml(clean)}</button>`;
   }
 
   function populateSlatColourDropdown() {
@@ -623,7 +625,7 @@
         </tbody>
       `;
     } else {
-      groupsEl.innerHTML = `<tbody><tr><td style="color:var(--text-muted);">Load your <code>Warehouse_Stock.xlsx</code> file to automatically collate active CD300 slat colours into cost groups.</td></tr></tbody>`;
+      groupsEl.innerHTML = `<tbody><tr><td style="color:var(--text-muted);">Connect to the SWS Stock Hub (or drag &amp; drop a stock <code>.xlsx</code> file) to automatically collate active CD300 slat colours into cost groups.</td></tr></tbody>`;
     }
 
     // 2. Individual CD300 Colours
@@ -632,7 +634,7 @@
       const slatGroupMap = {};
       groups.forEach(g => g.slats.forEach(s => { slatGroupMap[s.code] = g.name; }));
       const exclHtml = excluded.length
-        ? `<tfoot><tr><td colspan="10" style="background:#fef2f2;color:#991b1b;font-size:11px;"><strong>Excluded (${excluded.length} CD300 rows — Col H = FALSE or In Stock = 0):</strong> ${excluded.map(e => `${escapeHtml(e.code)} (${escapeHtml(e.excludeReason || "Excluded")})`).join(" &bull; ")}</td></tr></tfoot>`
+        ? `<tfoot><tr><td colspan="10" style="background:#fef2f2;color:#991b1b;font-size:11px;"><strong>Excluded (${excluded.length} CD300 rows):</strong> ${excluded.map(e => `${escapeHtml(e.code)} (${escapeHtml(e.excludeReason || "Excluded")})`).join(" &bull; ")}</td></tr></tfoot>`
         : "";
 
       slatsEl.innerHTML = `
@@ -653,6 +655,7 @@
         <tbody>
           ${slats.map(s => {
             const isSel = selOpt === `slat:${s.code}`;
+            const stockQtyCell = s.inStock !== undefined ? s.inStock : "-";
             return `
               <tr class="${isSel ? "active-slat-row" : ""}">
                 <td>${renderStockCodeBtnHtml(s.code)}</td>
@@ -663,7 +666,7 @@
                 <td class="num">&pound;${s.costEach.toFixed(2)}</td>
                 <td class="num"><strong>&pound;${s.pricePerM.toFixed(2)}</strong></td>
                 <td class="num">${s.stockStepMm} mm</td>
-                <td class="num">${s.inStock}</td>
+                <td class="num">${stockQtyCell}</td>
                 <td><button type="button" class="btn ${isSel ? "btn-active" : ""}" data-select-slat="slat:${escapeHtml(s.code)}">${isSel ? "Active" : "Select"}</button></td>
               </tr>
             `;
@@ -672,7 +675,7 @@
         ${exclHtml}
       `;
     } else {
-      slatsEl.innerHTML = `<tbody><tr><td style="color:var(--text-muted);">No active CD300 slat rows loaded yet. Click <strong>Import Stock (.xlsx)</strong> or place <code>data/Warehouse_Stock.xlsx</code> in your repository.</td></tr></tbody>`;
+      slatsEl.innerHTML = `<tbody><tr><td style="color:var(--text-muted);">No active CD300 slat rows loaded yet. Click <strong>&#8635; Refresh Stock</strong> in the header or drag &amp; drop a local stock <code>.xlsx</code> file.</td></tr></tbody>`;
     }
 
     // 3. BOM Stock Code Cost Check
@@ -711,7 +714,7 @@
         </tbody>
       `;
     } else {
-      syncEl.innerHTML = `<tbody><tr><td style="color:var(--text-muted);">Import <code>Warehouse_Stock.xlsx</code> to compare and update all BOM stock codes automatically.</td></tr></tbody>`;
+      syncEl.innerHTML = `<tbody><tr><td style="color:var(--text-muted);">Click <strong>&#8635; Refresh Stock</strong> in the header to compare and update all BOM stock codes from the SWS Stock Hub.</td></tr></tbody>`;
     }
 
     // 4. Editable Component Table
@@ -740,7 +743,7 @@
               <td>${escapeHtml(it.group)}</td>
               <td style="white-space:nowrap;">
                 <input type="text" class="text-input code-in" data-field="code" data-idx="${idx}" value="${escapeHtml(it.code)}" />
-                <button type="button" class="stock-code-btn ${hasImg ? "has-img" : ""}" data-part-code="${escapeHtml(it.code)}" title="${hasImg ? "View linked image" : "Link part image"}">&#128247;</button>
+                <button type="button" class="stock-code-btn ${hasImg ? "has-img" : ""}" data-part-code="${escapeHtml(it.code)}" title="${hasImg ? "View part image & details" : "View part details"}">&#128247;</button>
               </td>
               <td><input type="text" class="text-input desc-in" data-field="desc" data-idx="${idx}" value="${escapeHtml(it.desc)}" /></td>
               <td>${it.whTag ? `<span class="pill pill-w">${escapeHtml(it.whTag)}</span>` : "-"}</td>
@@ -817,7 +820,7 @@
   });
 
   // =========================================================================
-  // STOCK EXCEL IMPORT + DRAG & DROP + MODALS + SAVE / RESET / CSV / PRINT
+  // STOCK HUB REFRESH + EMERGENCY DRAG & DROP + MODALS + SAVE / RESET / CSV
   // =========================================================================
   function onStockWorkbookLoaded(sourceName) {
     const count = (Compact.state.cd300Slats || []).length;
@@ -831,26 +834,41 @@
     populateSlatColourDropdown();
     renderInspector();
     renderMatrix();
-    if (typeof Compact.renderPartImagesManager === "function") {
-      Compact.renderPartImagesManager();
-    }
   }
 
-  const stockExcelInput = document.getElementById("stockExcelInput");
-  document.getElementById("importStockBtn").addEventListener("click", () => stockExcelInput.click());
-  stockExcelInput.addEventListener("change", e => {
-    if (e.target.files && e.target.files[0]) {
-      Compact.parseStockFile(e.target.files[0], onStockWorkbookLoaded);
-    }
-    e.target.value = "";
-  });
+  const refreshStockBtn = document.getElementById("refreshStockBtn");
+  if (refreshStockBtn) {
+    refreshStockBtn.addEventListener("click", async () => {
+      const prevHtml = refreshStockBtn.innerHTML;
+      refreshStockBtn.disabled = true;
+      refreshStockBtn.textContent = "Refreshing...";
+      try {
+        const [loadedPath] = await Promise.all([
+          Compact.tryAutoLoadStockWorkbook(),
+          typeof Compact.loadPartImagesMap === "function" ? Compact.loadPartImagesMap() : Promise.resolve(false)
+        ]);
+        if (!loadedPath) {
+          alert("Could not reach SWS Stock Hub. Please check your internet connection.");
+          return;
+        }
+        onStockWorkbookLoaded(loadedPath);
+      } finally {
+        refreshStockBtn.disabled = false;
+        refreshStockBtn.innerHTML = prevHtml;
+      }
+    });
+  }
+
+  const openStockHubBtn = document.getElementById("openStockHubBtn");
+  if (openStockHubBtn) {
+    openStockHubBtn.addEventListener("click", () => {
+      global.open(STOCK_HUB_URL, "_blank", "noopener");
+    });
+  }
 
   const dropOverlay = document.getElementById("dropOverlay");
   window.addEventListener("dragover", e => {
-    if (e.target.closest && e.target.closest("#partImgDropzone")) return;
     if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
-      const activeTab = document.querySelector(".tab-btn.active")?.dataset.tab;
-      if (activeTab === "imagesPanel") return;
       e.preventDefault();
       dropOverlay.classList.add("active");
     }
@@ -859,7 +877,6 @@
     if (e.target === dropOverlay) dropOverlay.classList.remove("active");
   });
   window.addEventListener("drop", e => {
-    if (e.target.closest && e.target.closest("#partImgDropzone")) return;
     if (!dropOverlay.classList.contains("active")) return;
     e.preventDefault();
     dropOverlay.classList.remove("active");
@@ -878,14 +895,6 @@
   const openBomLayoutBtn = document.getElementById("openBomImageLayoutBtn");
   if (openBomLayoutBtn && typeof Compact.openBomImageLayoutModal === "function") {
     openBomLayoutBtn.addEventListener("click", Compact.openBomImageLayoutModal);
-  }
-
-  const assignFromModalBtn = document.getElementById("assignPartImageFromModalBtn");
-  if (assignFromModalBtn) {
-    assignFromModalBtn.addEventListener("click", () => {
-      const bomLayoutModal = document.getElementById("bomLayoutModal");
-      if (bomLayoutModal) bomLayoutModal.classList.remove("active");
-    });
   }
 
   const closeDrawingModal = () => {
@@ -924,7 +933,7 @@
   });
 
   document.getElementById("resetPricesBtn").addEventListener("click", async () => {
-    if (!confirm("Reset all pricing edits and reload from the Warehouse_Stock workbook (if available)?")) return;
+    if (!confirm("Reset all pricing edits and reload from the SWS Stock Hub (if available)?")) return;
     localStorage.removeItem(C.STORAGE_KEY);
     Compact.state.appData = Compact.createDefaultData();
     Compact.state.warehouseStockMap = null;
@@ -935,7 +944,11 @@
     Compact.state.stockSyncReport = [];
     Compact.state.selectedSlatOption = "default";
 
-    const autoPath = await Compact.tryAutoLoadStockWorkbook();
+    const [autoPath] = await Promise.all([
+      Compact.tryAutoLoadStockWorkbook(),
+      typeof Compact.loadPartImagesMap === "function" ? Compact.loadPartImagesMap() : Promise.resolve(false)
+    ]);
+
     if (autoPath) {
       onStockWorkbookLoaded(autoPath);
     } else {
@@ -944,9 +957,6 @@
       populateSlatColourDropdown();
       renderInspector();
       renderMatrix();
-      if (typeof Compact.renderPartImagesManager === "function") {
-        Compact.renderPartImagesManager();
-      }
     }
   });
 
@@ -1213,9 +1223,6 @@
       document.querySelectorAll(".view-panel").forEach(p => p.classList.remove("active"));
       btn.classList.add("active");
       document.getElementById(btn.dataset.tab).classList.add("active");
-      if (btn.dataset.tab === "imagesPanel" && typeof Compact.renderPartImagesManager === "function") {
-        Compact.renderPartImagesManager();
-      }
     });
   });
 
@@ -1282,7 +1289,7 @@
   });
 
   // =========================================================================
-  // STARTUP: AUTO-LOAD WAREHOUSE_STOCK.XLSX + PART IMAGES + SAVED EDITS
+  // STARTUP: AUTO-LOAD SWS STOCK HUB + PART IMAGES + SAVED EDITS
   // =========================================================================
   function loadSavedPricing() {
     try {
@@ -1324,9 +1331,6 @@
     populateSlatColourDropdown();
     renderInspector();
     renderMatrix();
-    if (typeof Compact.renderPartImagesManager === "function") {
-      Compact.renderPartImagesManager();
-    }
   }
 
   initApp();
